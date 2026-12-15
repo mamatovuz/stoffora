@@ -5,7 +5,7 @@ import {
   motion,
   useScroll,
   useTransform,
-  useSpring,
+  type MotionValue,
   type TargetAndTransition,
   type Variants,
 } from "framer-motion";
@@ -215,7 +215,8 @@ export function StaggerReveal({
   stagger?: number;
   delay?: number;
 }) {
-  const key = useRef({}).current;
+  // Guruh kaliti — komponent umri davomida o‘zgarmas obyekt (render paytida ref o‘qilmaydi).
+  const [key] = useState(() => ({}));
   // Skill qoidasi: navbat oralig‘i 0.05–0.10 s — sekinroq bo‘lsa "sudraladi".
   const value = useMemo(() => ({ key, stagger: Math.min(0.1, Math.max(0.05, stagger)), delay }), [key, stagger, delay]);
   return (
@@ -290,43 +291,6 @@ export function ScrollScale({
 }
 
 /* ------------------------------------------------------------------ */
-/*  ParallaxLayer                                                       */
-/* ------------------------------------------------------------------ */
-
-export function ParallaxLayer({
-  children,
-  className = "",
-  speed = 0.3,
-}: {
-  children: React.ReactNode;
-  className?: string;
-  speed?: number;
-}) {
-  const reduced = useReducedMotionSafe();
-  const ref = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "end start"] });
-  const rawY = useTransform(scrollYProgress, [0, 1], [speed * 100, speed * -100]);
-  const y = useSpring(rawY, { stiffness: 100, damping: 30, mass: 0.5 });
-  return (
-    <motion.div ref={ref} className={className} style={{ y: reduced ? 0 : y }}>
-      {children}
-    </motion.div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/*  ScrollProgress                                                      */
-/* ------------------------------------------------------------------ */
-
-export function ScrollProgress() {
-  const reduced = useReducedMotionSafe();
-  const { scrollYProgress } = useScroll();
-  const scaleX = useSpring(scrollYProgress, { stiffness: 180, damping: 34, mass: 0.25 });
-  if (reduced) return null;
-  return <motion.div className="scroll-progress" style={{ scaleX }} aria-hidden="true" />;
-}
-
-/* ------------------------------------------------------------------ */
 /*  CountUp — ko‘rinishga kirganda son sanaladi                        */
 /* ------------------------------------------------------------------ */
 
@@ -378,45 +342,29 @@ export function CountUp({
 }
 
 /* ------------------------------------------------------------------ */
-/*  TextReveal — so‘zma-so‘z ochilish                                  */
+/*  ScrollWords — matn scroll bilan so‘zma-so‘z "yonadi"               */
+/*  So‘zlar och kulrangdan to‘q rangga o‘tadi; matn DOM’da to‘liq      */
+/*  turadi (ekran o‘quvchi va qidiruv uchun), faqat shaffoflik o‘zgaradi. */
 /* ------------------------------------------------------------------ */
 
-export function TextReveal({
-  text,
-  className = "",
-  mode = "word",
-  stagger = 0.04,
-  delay = 0,
-}: {
-  text: string;
-  className?: string;
-  mode?: "word" | "letter";
-  stagger?: number;
-  delay?: number;
-}) {
-  const { ref, shown, delay: at, reduced } = useScrollReveal<HTMLSpanElement>(delay);
-  const pieces = mode === "word" ? text.split(" ") : text.split("");
-  const separator = mode === "word" ? " " : "";
-  const container: Variants = {
-    hidden: {},
-    visible: { transition: { staggerChildren: reduced ? 0 : stagger, delayChildren: reduced ? 0 : at } },
-  };
-  const child: Variants = {
-    hidden: { opacity: 0, y: reduced ? 0 : 16 },
-    visible: { opacity: 1, y: 0, transition: reduced ? { duration: 0 } : { duration: 0.4, ease: easeOut } },
-  };
+function ScrollWord({ progress, range, children }: { progress: MotionValue<number>; range: [number, number]; children: string }) {
+  const opacity = useTransform(progress, range, [0.16, 1]);
+  return <motion.span style={{ opacity }}>{children}</motion.span>;
+}
+
+export function ScrollWords({ text, className = "" }: { text: string; className?: string }) {
+  const reduced = useReducedMotionSafe();
+  const ref = useRef<HTMLParagraphElement>(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ["start 0.85", "end 0.5"] });
+  const words = text.split(" ");
   return (
-    <motion.span ref={ref} className={`text-reveal ${className}`} variants={container} initial="hidden" animate={shown ? "visible" : "hidden"}>
-      {/* Bo‘shliq so‘z ichida emas, so‘zlar orasida: inline-block oxiridagi probel yo‘qoladi
-          va telefonda qatorga sig‘gan so‘zlar qo‘shilib ketardi ("Biznesboshqaruvini"). */}
-      {pieces.map((piece, i) => (
-        <Fragment key={`${piece}-${i}`}>
-          <motion.span className="motion-reveal" variants={child}>
-            {piece}
-          </motion.span>
-          {i < pieces.length - 1 ? separator : null}
+    <p ref={ref} className={`scroll-words ${className}`}>
+      {words.map((word, i) => (
+        <Fragment key={`${word}-${i}`}>
+          {reduced ? <span>{word}</span> : <ScrollWord progress={scrollYProgress} range={[i / words.length, (i + 1) / words.length]}>{word}</ScrollWord>}
+          {i < words.length - 1 ? " " : null}
         </Fragment>
       ))}
-    </motion.span>
+    </p>
   );
 }

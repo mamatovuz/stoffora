@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { motion, useScroll, useSpring } from "framer-motion";
+import { motion } from "framer-motion";
 import { Bot, Check, Clock3, LayoutDashboard, MapPinned, ShieldCheck, WalletCards, type LucideIcon } from "lucide-react";
 import { useLanguage } from "./language-provider";
 import { easeOut, Reveal, StaggerItem, StaggerReveal, useReducedMotionSafe } from "./motion";
@@ -23,10 +23,7 @@ export function ScrollStory() {
   const reduced = useReducedMotionSafe();
   const steps = t.story.steps;
   const [active, setActive] = useState(0);
-  const stepsRef = useRef<HTMLDivElement>(null);
   const stepNodes = useRef<(HTMLElement | null)[]>([]);
-  const { scrollYProgress } = useScroll({ target: stepsRef, offset: ["start center", "end center"] });
-  const fill = useSpring(scrollYProgress, { stiffness: 140, damping: 30, mass: 0.3 });
 
   // Ekran markazidan o‘tayotgan qadam — faol qadam
   useEffect(() => {
@@ -48,8 +45,7 @@ export function ScrollStory() {
       <div className="container">
         <SectionHeading eyebrow={t.story.eyebrow} title={t.story.title} desc={t.story.desc} center />
         <div className="story-layout">
-          <div className="story-steps" ref={stepsRef}>
-            <div className="story-rail" aria-hidden="true"><motion.span style={{ scaleY: reduced ? scrollYProgress : fill }} /></div>
+          <div className="story-steps">
             {steps.map((step, i) => {
               const media = storyMedia[i];
               const Icon = media.icon;
@@ -81,7 +77,7 @@ export function ScrollStory() {
           <div className="story-visual">
             <div className="story-sticky">
               <Reveal className="story-frame" direction="left">
-                <div className="browser-bar"><div><i /><i /><i /></div><span>app.staffora.uz/{current.path}</span><ShieldCheck size={14} /></div>
+                <div className="browser-bar"><div><i /><i /><i /></div><span>app.staffora.uz/{current.path}</span><ShieldCheck size={14} aria-hidden="true" /></div>
                 <div className="story-screens">
                   {steps.map((step, i) => {
                     const offset = i < active ? -18 : 18;

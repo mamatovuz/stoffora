@@ -46,7 +46,9 @@ export type SiteContent = {
   nav: string[];
   login: string;
   menu: string;
-  hero: { badge: string; line1: string; accent: string; desc: string; start: string; explore: string; proof: string[]; floats: { title: string; meta: string; value?: number }[]; ticker: string[] };
+  hero: { badge: string; line1: string; accent: string; desc: string; start: string; explore: string; now: string; proof: string[]; floats: { title: string; meta: string; value?: number }[]; ticker: string[] };
+  statement: string;
+  gallery: { prev: string; next: string };
   features: { eyebrow: string; title: string; desc: string; items: { title: string; desc: string }[] };
   story: { eyebrow: string; title: string; desc: string; progress: string; steps: StoryStep[] };
   payroll: PayrollContent;
@@ -73,10 +75,13 @@ const uz: SiteContent = {
     desc: "Staffora orqali xodimlar, davomat, ish jarayonlari va korxona faoliyatini yagona platformada boshqaring. Barcha jarayonlar bir joyda, nazorat esa doimo sizning qo‘lingizda.",
     start: "Staffora bilan boshlash",
     explore: "Imkoniyatlarni ko‘rish",
+    now: "hozir",
     proof: ["10+ korxona", "1 500+ audit yozuvi", "Davomat va ish jarayonlari"],
     floats: [{ title: "Dildora Ahmedova keldi", meta: "08:58 · Face ID · GPS" }, { title: "Ish haqi hisoblandi", meta: "so‘m · 42 xodim", value: 204390638 }, { title: "Staffora AI", meta: "xodim bugun kechikdi", value: 4 }],
     ticker: ["Face ID davomat", "GPS geozona", "QR va terminal", "Oylik · kunlik · soatbay · ishbay", "Avans va bonus", "Qisman to‘lov", "Staffora AI", "Telegram bot", "Ovozli buyruq", "Ko‘p filial", "T-13 tabel", "Excel va 1C eksport", "Ta’til va arizalar", "Audit jurnali"],
   },
+  statement: "Davomat, ish haqi, arizalar va hisobotlar — endi bitta joyda. Qog‘oz jurnallar, tarqoq Excel fayllar va cheksiz qo‘ng‘iroqlarsiz.",
+  gallery: { prev: "Oldingi", next: "Keyingi" },
   features: {
     eyebrow: "Yagona boshqaruv markazi",
     title: "Biznesingiz uchun barcha imkoniyatlar — bir platformada.",
@@ -219,7 +224,9 @@ const uz: SiteContent = {
 const ru: SiteContent = {
   ...uz,
   nav: ["Главная", "Возможности", "Тарифы", "О нас", "Контакты"], login: "Войти", menu: "Меню",
-  hero: { badge: "Современная платформа управления персоналом", line1: "Управлять командой", accent: "теперь намного проще.", desc: "Управляйте сотрудниками, посещаемостью, рабочими процессами и компанией в единой платформе Staffora. Все процессы в одном месте, а контроль — всегда в ваших руках.", start: "Начать со Staffora", explore: "Смотреть возможности", proof: ["10+ компаний", "1 500+ записей аудита", "Посещаемость и процессы"], floats: [{ title: "Дильдора Ахмедова пришла", meta: "08:58 · Face ID · GPS" }, { title: "Зарплата рассчитана", meta: "сум · 42 сотрудника", value: 204390638 }, { title: "Staffora AI", meta: "опоздали сегодня", value: 4 }], ticker: ["Посещаемость по Face ID", "GPS-геозона", "QR и терминал", "Оклад · дневная · почасовая · сдельная", "Авансы и бонусы", "Частичная выплата", "Staffora AI", "Telegram-бот", "Голосовые команды", "Много филиалов", "Табель Т-13", "Экспорт в Excel и 1С", "Отпуска и заявки", "Журнал аудита"] },
+  hero: { badge: "Современная платформа управления персоналом", line1: "Управлять командой", accent: "теперь намного проще.", desc: "Управляйте сотрудниками, посещаемостью, рабочими процессами и компанией в единой платформе Staffora. Все процессы в одном месте, а контроль — всегда в ваших руках.", start: "Начать со Staffora", explore: "Смотреть возможности", now: "сейчас", proof: ["10+ компаний", "1 500+ записей аудита", "Посещаемость и процессы"], floats: [{ title: "Дильдора Ахмедова пришла", meta: "08:58 · Face ID · GPS" }, { title: "Зарплата рассчитана", meta: "сум · 42 сотрудника", value: 204390638 }, { title: "Staffora AI", meta: "опоздали сегодня", value: 4 }], ticker: ["Посещаемость по Face ID", "GPS-геозона", "QR и терминал", "Оклад · дневная · почасовая · сдельная", "Авансы и бонусы", "Частичная выплата", "Staffora AI", "Telegram-бот", "Голосовые команды", "Много филиалов", "Табель Т-13", "Экспорт в Excel и 1С", "Отпуска и заявки", "Журнал аудита"] },
+  statement: "Посещаемость, зарплата, заявки и отчёты — теперь в одном месте. Без бумажных журналов, разрозненных Excel-файлов и бесконечных звонков.",
+  gallery: { prev: "Назад", next: "Вперёд" },
   features: { eyebrow: "Единый центр управления", title: "Все возможности для бизнеса — в одной платформе.", desc: "Staffora создана, чтобы упростить ежедневные процессы и сделать управление эффективнее.", items: [
     { title: "Контроль посещаемости", desc: "Точно отслеживайте приход, уход, опоздания и рабочее время." }, { title: "Управление сотрудниками", desc: "Сотрудники, должности, отделы и филиалы в одном месте." }, { title: "Карта и геолокация", desc: "Просматривайте разрешённые данные местоположения рабочих процессов." }, { title: "Рабочий стол", desc: "Ежедневные задачи и важные показатели для команды и руководителей." }, { title: "Календарь", desc: "Рабочие дни, важные даты и запланированные процессы." }, { title: "Отпуска и заявки", desc: "Быстро рассматривайте отпуска, разрешения и другие заявки." }, { title: "Отчёты и табель", desc: "Статистика посещаемости, рабочего времени и табель." }, { title: "Финансы и зарплата", desc: "Оклад, дневная, почасовая и сдельная оплата, авансы и выплаты." }, { title: "Документы и формы", desc: "Безопасно храните документы, опросы и формы." }
   ] },
@@ -303,7 +310,9 @@ const ru: SiteContent = {
 const en: SiteContent = {
   ...uz,
   nav: ["Home", "Features", "Pricing", "About", "Contact"], login: "Sign in", menu: "Menu",
-  hero: { badge: "Modern workforce management platform", line1: "Managing your team", accent: "just became easier.", desc: "Manage people, attendance, workflows and company operations in one Staffora workspace. Every process in one place, always under your control.", start: "Get started with Staffora", explore: "Explore features", proof: ["10+ companies", "1,500+ audit records", "Attendance and workflows"], floats: [{ title: "Dildora Ahmedova checked in", meta: "08:58 · Face ID · GPS" }, { title: "Payroll calculated", meta: "UZS · 42 employees", value: 204390638 }, { title: "Staffora AI", meta: "employees late today", value: 4 }], ticker: ["Face ID attendance", "GPS geofence", "QR and terminal", "Monthly · daily · hourly · piece rate", "Advances and bonuses", "Partial payments", "Staffora AI", "Telegram bot", "Voice commands", "Multi-branch", "T-13 timesheet", "Excel and 1C export", "Leave and requests", "Audit log"] },
+  hero: { badge: "Modern workforce management platform", line1: "Managing your team", accent: "just became easier.", desc: "Manage people, attendance, workflows and company operations in one Staffora workspace. Every process in one place, always under your control.", start: "Get started with Staffora", explore: "Explore features", now: "now", proof: ["10+ companies", "1,500+ audit records", "Attendance and workflows"], floats: [{ title: "Dildora Ahmedova checked in", meta: "08:58 · Face ID · GPS" }, { title: "Payroll calculated", meta: "UZS · 42 employees", value: 204390638 }, { title: "Staffora AI", meta: "employees late today", value: 4 }], ticker: ["Face ID attendance", "GPS geofence", "QR and terminal", "Monthly · daily · hourly · piece rate", "Advances and bonuses", "Partial payments", "Staffora AI", "Telegram bot", "Voice commands", "Multi-branch", "T-13 timesheet", "Excel and 1C export", "Leave and requests", "Audit log"] },
+  statement: "Attendance, payroll, requests and reports — now in one place. No paper logs, scattered spreadsheets or endless phone calls.",
+  gallery: { prev: "Previous", next: "Next" },
   features: { eyebrow: "One command center", title: "Everything your business needs — in one platform.", desc: "Staffora simplifies daily operations and helps your company run with clarity.", items: [
     { title: "Attendance", desc: "Track arrivals, departures, lateness and working time accurately." }, { title: "People management", desc: "Manage employees, roles, departments and branches in one place." }, { title: "Maps & geolocation", desc: "View permitted work-related location information." }, { title: "Workspace", desc: "Daily work and essential metrics for employees and managers." }, { title: "Calendar", desc: "Track workdays, important dates and scheduled processes." }, { title: "Leave & requests", desc: "Review leave, permission and other requests quickly." }, { title: "Reports & timesheets", desc: "Attendance statistics, working time and timesheet reports." }, { title: "Finance & payroll", desc: "Monthly, daily, hourly and piece-rate pay, advances and payouts." }, { title: "Documents & forms", desc: "Store documents, surveys and forms securely." }
   ] },

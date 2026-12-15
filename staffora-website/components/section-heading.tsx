@@ -1,13 +1,14 @@
 "use client";
 
-import { Reveal, TextReveal } from "./motion";
+import { Reveal } from "./motion";
 
+/** Bo‘lim sarlavhasi: kichik rangli yozuv, katta sarlavha va izoh — bitta blok bo‘lib ohista ko‘tariladi. */
 export function SectionHeading({ eyebrow, title, desc, center = false, className = "" }: { eyebrow: string; title: string; desc?: string; center?: boolean; className?: string }) {
   return (
-    <div className={`section-heading ${center ? "center" : ""} ${className}`}>
-      <Reveal><span className="eyebrow">{eyebrow}</span></Reveal>
-      <h2><TextReveal text={title} stagger={0.025} /></h2>
-      {desc && <Reveal delay={0.12}><p>{desc}</p></Reveal>}
-    </div>
+    <Reveal className={`section-heading ${center ? "center" : ""} ${className}`}>
+      <p className="eyebrow">{eyebrow}</p>
+      <h2>{title}</h2>
+      {desc && <p className="section-desc">{desc}</p>}
+    </Reveal>
   );
 }
