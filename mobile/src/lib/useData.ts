@@ -1,7 +1,7 @@
 import { File, Paths } from "expo-file-system";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, cachedSession, errorText } from "./api";
+import { api, cachedSession, errorText, isNetworkError } from "./api";
 
 /*
  * Oddiy so‘rov hook’i: xotira keshi (ekranlar orasida tez ochilish), ekran fokusida yangilash.
@@ -127,27 +127,41 @@ export function useData<T>(path: string | null, options: { refetchOnFocus?: bool
     },
     [],
   );
+  /** Ekranda ma’lumot bormi (fondagi tarmoq xatosini yashirish uchun). */
+  const shown = useRef(data !== undefined);
+  useEffect(() => {
+    shown.current = data !== undefined;
+  }, [data]);
 
-  /** Yuklash (holat faqat javobdan keyin o‘zgaradi — effekt ichida sinxron setState yo‘q). */
+  /**
+   * Yuklash. Holat faqat javobdan keyin (callback ichida) o‘zgaradi — effekt ichida sinxron setState yo‘q.
+   * `explicit` — foydalanuvchi o‘zi yangiladi (pastga tortish, «Qayta urinish»): xato doim ko‘rsatiladi.
+   * Fondagi yangilashda (ochilish, fokus) internet uzilgan bo‘lsa-yu ekranda ma’lumot bo‘lsa — xato
+   * chiqmaydi: oxirgi ma’lumot qoladi, keyingi fokusda yana uriniladi (stale-while-revalidate).
+   */
   const load = useCallback(
-    async () => {
-      if (!path) return;
-      try {
-        const value = await shared(path);
-        cache.set(path, { at: Date.now(), value });
-        persistSoon();
-        if (alive.current) {
-          setData(value as T);
-          setError("");
-        }
-      } catch (reason) {
-        if (alive.current) setError(errorText(reason));
-      } finally {
-        if (alive.current) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
+    (explicit = false): Promise<void> => {
+      if (!path) return Promise.resolve();
+      return shared(path)
+        .then((value) => {
+          cache.set(path, { at: Date.now(), value });
+          persistSoon();
+          if (alive.current) {
+            setData(value as T);
+            setError("");
+          }
+        })
+        .catch((reason: unknown) => {
+          if (!alive.current) return;
+          if (!explicit && isNetworkError(reason) && shown.current) return;
+          setError(errorText(reason));
+        })
+        .finally(() => {
+          if (alive.current) {
+            setLoading(false);
+            setRefreshing(false);
+          }
+        });
     },
     [path],
   );
@@ -189,7 +203,7 @@ export function useData<T>(path: string | null, options: { refetchOnFocus?: bool
 
   const reload = () => {
     if (path) setRefreshing(true);
-    return load();
+    return load(true);
   };
   return { data, error, loading, refreshing, reload, reloadSilent: load, setData };
 }

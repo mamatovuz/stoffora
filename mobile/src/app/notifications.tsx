@@ -12,12 +12,13 @@ import type { Notification } from "@/lib/types";
 import { invalidate, useData } from "@/lib/useData";
 
 const TYPE_ICON: Record<string, [IconName, string]> = {
-  LEAVE: ["airplane", "#8B5CF6"],
-  PAYROLL: ["wallet", "#16A34A"],
-  ANNOUNCEMENT: ["megaphone", "#F59E0B"],
-  DOCUMENT: ["document-text", "#0EA5E9"],
-  SECURITY: ["shield-checkmark", "#EF4444"],
-  ATTENDANCE: ["time", "#2563EB"],
+  // Apple tizim ranglari (systemPurple · Green · Orange · Cyan · Red · Blue).
+  LEAVE: ["airplane", "#AF52DE"],
+  PAYROLL: ["wallet", "#34C759"],
+  ANNOUNCEMENT: ["megaphone", "#FF9500"],
+  DOCUMENT: ["document-text", "#32ADE6"],
+  SECURITY: ["shield-checkmark", "#FF3B30"],
+  ATTENDANCE: ["time", "#007AFF"],
 };
 
 /** Bildirishnomalar: Mini App’dagi ro‘yxat + e’lonni tasdiqlash / so‘rovnomaga javob. */

@@ -231,7 +231,7 @@ function PasswordField({
 const st = StyleSheet.create({
   field: { gap: 6 },
   label: { fontSize: 13, fontWeight: "600", marginLeft: 2 },
-  input: { flexDirection: "row", alignItems: "center", height: 50, borderRadius: 12, borderWidth: 1, paddingLeft: 14, paddingRight: 6 },
+  input: { flexDirection: "row", alignItems: "center", height: 50, borderRadius: 14, borderWidth: 1, paddingLeft: 14, paddingRight: 6, borderCurve: "continuous" },
   text: { flex: 1, fontSize: 16, height: "100%", paddingVertical: 0 },
   suffix: { fontSize: 16, marginHorizontal: 8 },
   eye: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },

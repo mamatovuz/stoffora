@@ -66,7 +66,6 @@ export function FloatingTabBar({ state, descriptors, navigation }: Props) {
             focused={focused}
             title={options.title || ""}
             color={focused ? c.accent : inactive}
-            pill={`${c.accent}${dark ? "26" : "14"}`}
             badge={options.tabBarBadge}
             badgeColor={c.danger}
             badgeBorder={c.card}
@@ -88,11 +87,9 @@ function TabKey({
   badgeColor,
   badgeBorder,
   icon,
-  pill,
   onPress,
   onLongPress,
 }: {
-  pill: string;
   focused: boolean;
   title: string;
   color: string;
@@ -120,8 +117,8 @@ function TabKey({
       accessibilityLabel={badge ? `${title}, ${badge}` : title}
       style={({ pressed }) => [st.key, pressed && { opacity: 0.55 }]}
     >
-      {/* Tanlangan bo‘lim — ikonka ortida yumshoq «tabletka» (rang emas, faqat ohang). */}
-      <Animated.View style={[st.pill, focused && { backgroundColor: pill }, { transform: [{ scale: pop }] }]}>
+      {/* Apple tab bar: tanlangan bo‘lim faqat rang (ko‘k) va to‘ldirilgan ikonka bilan — fonsiz. */}
+      <Animated.View style={[st.pill, { transform: [{ scale: pop }] }]}>
         {icon?.({ focused, color, size: ICON })}
         {badge ? (
           <View pointerEvents="none" style={[st.badge, { backgroundColor: badgeColor, borderColor: badgeBorder }]}>
@@ -129,7 +126,7 @@ function TabKey({
           </View>
         ) : null}
       </Animated.View>
-      <Text style={[st.label, { color, fontWeight: focused ? "600" : "500" }]} numberOfLines={1}>
+      <Text style={[st.label, { color, fontWeight: "500" }]} numberOfLines={1}>
         {title}
       </Text>
     </Pressable>
@@ -148,8 +145,9 @@ const st = StyleSheet.create({
     overflow: "hidden",
   },
   key: { flex: 1, minHeight: TAB_BAR_SPACE - 8, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 2 },
-  pill: { width: 52, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  label: { fontSize: 11, letterSpacing: 0 },
+  pill: { width: 52, height: 28, alignItems: "center", justifyContent: "center" },
+  /** iOS tab bar yozuvi — 10 pt, o‘rtacha qalinlik. */
+  label: { fontSize: 10.5, letterSpacing: ios ? 0.1 : 0 },
   badge: { position: "absolute", top: -3, right: 2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, alignItems: "center", justifyContent: "center", borderWidth: 2 },
   badgeText: { color: "#fff", fontSize: 10, fontWeight: "700" },
 });

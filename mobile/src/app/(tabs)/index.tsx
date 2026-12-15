@@ -7,7 +7,7 @@ import Svg, { Circle } from "react-native-svg";
 import { Button, Card, ErrorBox, Icon, Loading, Screen, haptic } from "@/components/ui";
 import { mediaUri } from "@/lib/config";
 import { clockDuration, dateLongUz, duration, elapsedMinutes, forwardMinutes, minutesSince, som, tashkentClock } from "@/lib/format";
-import { radius, useTheme } from "@/lib/theme";
+import { useTheme } from "@/lib/theme";
 import type { Attendance, HomeData, Salary } from "@/lib/types";
 import { invalidate, useData } from "@/lib/useData";
 import { syncGeofence } from "@/lib/geofence";
@@ -141,7 +141,7 @@ function EmployeeHome() {
       <View style={st.header}>
         <Pressable onPress={() => go("/(tabs)/profile")} accessibilityLabel="Profil">
           {data.employee.photoDataUrl ? (
-            <Image source={{ uri: mediaUri(data.employee.photoDataUrl) }} style={st.avatar} />
+            <Image source={{ uri: mediaUri(data.employee.photoDataUrl) }} style={[st.avatar, { borderWidth: StyleSheet.hairlineWidth, borderColor: c.line }]} />
           ) : (
             <View style={[st.avatar, st.initials, { backgroundColor: `${c.accent}1F` }]}>
               <Text style={{ color: c.accent, fontWeight: "700", fontSize: 16 }}>
@@ -337,7 +337,8 @@ const st = StyleSheet.create({
   timeCell: { flex: 1, paddingVertical: 2, gap: 2 },
   timeLabel: { fontSize: 12, fontWeight: "500" },
   timeValue: { fontSize: 24, fontWeight: "700", letterSpacing: -0.5, fontVariant: ["tabular-nums"] },
-  done: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 54, borderRadius: radius.button },
+  // Tugma o‘rnidagi holat — tugmaning o‘zi kabi kapsula (balandligi 56, «big» tugma bilan bir xil).
+  done: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 56, borderRadius: 28, paddingHorizontal: 18 },
   tileIcon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   bar: { height: 6, borderRadius: 3, overflow: "hidden" },
 });

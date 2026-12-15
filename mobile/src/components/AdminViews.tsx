@@ -188,7 +188,7 @@ export function AdminMenu({ role, extra, onOpen }: { role: Role; extra: { key: s
   if (!groups.some((g) => g.items.length)) return <Empty icon="grid-outline" title="Bu bo‘limda siz uchun ish yo‘q" />;
   return (
     <View style={st.catalog}>
-      <Catalog groups={groups} onOpen={onOpen} />
+      <Catalog groups={groups} onOpen={onOpen} surface="bg" />
     </View>
   );
 }
