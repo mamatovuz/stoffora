@@ -110,7 +110,7 @@ import { createShiftRouter } from "./shifts";
 import { createHistoryRouter } from "./history";
 import { createEngageRouter } from "./engage";
 import { createBadgeRouter, createPublicBadgeRouter } from "./badge";
-import { createLandingStaticMiddleware, createLeadAdminRouter, createPanelSeoRouter, createPublicLeadRouter, indexWithConfig, siteConfig } from "./landing";
+import { createLandingStaticMiddleware, createLeadAdminRouter, createPanelSeoRouter, createPublicLeadRouter, indexWithConfig, panelIndexable, siteConfig } from "./landing";
 import { createInsightRouter } from "./insight";
 import { STAFF_ROLES, branchManagerNames, syncStaffRoles } from "../lib/staff-roles";
 import { createMobileAdminRouter, createMobilePublicRouter, createMobileRouter } from "./mobile";
@@ -152,7 +152,10 @@ import { activeIntegration } from "./integrations/model";
 import { enqueueAnnouncementToBot, targetEmployees, targetLabel } from "./integrations/announce";
 import { createCorporateRouter } from "./corporate/routes";
 import { createAiRouter } from "./ai/routes";
+import { createSupportAdminRouter } from "./support/routes";
 import { setAiRosterProvider } from "./ai/actions";
+import { createMcpPanelRouter, createMcpProtocolRouter, type McpHttpRuntime } from "./mcp/routes";
+import { collectRoutes } from "./mcp/server";
 import { corporateSignIn, createCorporateAdminRouter, createCorporatePublicRouter, requireCorporateAuth, setCorporateCookie } from "./corporate/auth";
 
 const fieldLabels: Record<string, string> = {
@@ -253,6 +256,15 @@ app.use(
     crossOriginEmbedderPolicy: false,
   }),
 );
+// MCP (Claude, ChatGPT, Cursor…): /mcp, /oauth/*, /.well-known/* — o‘z CORS’i (har qanday origin,
+// cookie’siz Bearer) bilan, shuning uchun panel CORS’idan oldin.
+let apiRoutesCache: ReturnType<typeof collectRoutes> | undefined;
+const mcpRuntime: McpHttpRuntime = {
+  publicAppUrl,
+  internalBase: () => `http://127.0.0.1:${port}`,
+  routes: () => (apiRoutesCache ||= collectRoutes(app as unknown as Parameters<typeof collectRoutes>[0])),
+};
+app.use(createMcpProtocolRouter(mcpRuntime));
 const allowedWebOrigins = new Set([publicAppUrl, site.landing].filter(Boolean));
 app.use(
   cors({
@@ -298,7 +310,10 @@ app.use(
       req.path.startsWith("/mobile/") ||
       req.path === "/telegram/auth" ||
       req.path.startsWith("/telegram/company/") ||
-      /^\/integrations\/[^/]+\/webhook$/.test(req.path),
+      /^\/integrations\/[^/]+\/webhook$/.test(req.path) ||
+      // MCP vositasining ichki (127.0.0.1) so‘rovlari — /mcp’ning o‘z limiti bor; aks holda barcha
+      // ulanishlar bitta IP sifatida umumiy limitni bo‘lishib oladi.
+      (["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip || "") && req.headers["x-staffora-via"] === "mcp"),
     message: { message: "Juda ko‘p so‘rov. Birozdan keyin qayta urinib ko‘ring." },
   }),
 );
@@ -567,9 +582,12 @@ app.post(
       })
       .parse(req.body);
     const db = await readDb();
-    const user = db.users.find(
-      (u) => u.email.toLowerCase() === input.email.toLowerCase(),
-    );
+    // Login: email yoki telefon (+998…) — Telegram support ochgan sinov kabinetlari telefon bilan kiradi.
+    const loginDigits = input.email.replace(/[\s()+-]/g, "");
+    const loginPhone = /^(998)?\d{9}$/.test(loginDigits) ? `+998${loginDigits.slice(-9)}` : undefined;
+    const user =
+      db.users.find((u) => u.email.toLowerCase() === input.email.toLowerCase()) ||
+      (loginPhone ? db.users.find((u) => u.phone === loginPhone) : undefined);
     if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) {
       // Ta’sischi / investor — xuddi shu forma orqali Corporate portalga kiradi (alohida login sahifasi yo‘q).
       const corporate = await corporateSignIn({ login: input.email, password: input.password, acceptedTerms: input.acceptedTerms, termsVersion: input.termsVersion });
@@ -906,9 +924,13 @@ app.use("/api", createCompanySupportRouter());
 app.use("/api", createI18nReportRouter());
 // Corporate Management va Staffora AI — tenant/RBAC tekshiruvi routerlarning o‘zida ham takrorlanadi.
 app.use("/api", createAiRouter());
+// MCP boshqaruvi: tokenlar, kompaniya sozlamasi, faoliyat va ulanishga rozilik (/connect).
+app.use("/api", createMcpPanelRouter(mcpRuntime));
 app.use("/api", createCorporateAdminRouter());
 // Super Admin Control Center (har bir yo‘l platforma ruxsatini serverda tekshiradi).
 app.use("/api", createPlatformRouter([publicAppUrl, site.landing, process.env.NODE_ENV !== "production" ? "http://localhost:3000" : ""]));
+// Telegram support AI va Staffora AI tokenlari (platforma routeridan keyin — originGuard undan o‘tadi).
+app.use("/api", createSupportAdminRouter());
 
 app.get("/api/telegram/status", (_req, res) => {
   const state = getTelegramBotState();
@@ -3734,6 +3756,8 @@ if (existsSync(dist)) {
   const publicIndexHtml = new Map(["/privacy", "/terms", "/support"].map((route) => [route, indexWithConfig(indexFile, site, route)]));
   app.get("*", (req, res) => {
     res.setHeader("Cache-Control", "no-cache");
+    // Kirish talab qiladigan (va mavjud bo‘lmagan) SPA yo‘llari qidiruvda chiqmasin.
+    if (!panelIndexable(req.path)) res.setHeader("X-Robots-Tag", "noindex, nofollow");
     res.type("html").send(publicIndexHtml.get(req.path) || indexHtml);
   });
 }

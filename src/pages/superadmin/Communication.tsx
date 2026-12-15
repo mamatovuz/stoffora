@@ -546,13 +546,13 @@ function TicketDrawer({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 /* ------------------------------------------------------------ demo so‘rovlari --- */
-type Lead = { id: string; name: string; company: string; phone: string; employees?: string; message?: string; status: "NEW" | "CONTACTED" | "CLOSED"; createdAt: string };
+type Lead = { id: string; name: string; company: string; phone: string; employees?: string; message?: string; status: "NEW" | "CONTACTED" | "CLOSED"; source?: "WEBSITE" | "TELEGRAM"; companyId?: string; createdAt: string };
 function Leads() {
   const toast = useToast();
   const { data, error, reload } = useApi<Lead[]>("/admin/leads");
   return (
     <>
-      <PageHeader title="Demo so‘rovlari" subtitle="Saytdagi «Demo so‘rash» formasidan" />
+      <PageHeader title="Demo so‘rovlari" subtitle="Saytdagi forma va Telegram support AI orqali" />
       <Section>
         <DataTable
           rows={data || undefined}
@@ -565,6 +565,20 @@ function Leads() {
             { key: "d", label: "Sana", render: (r) => dateTime(r.createdAt) },
             { key: "n", label: "Ism", render: (r) => <b>{r.name}</b> },
             { key: "c", label: "Kompaniya", render: (r) => `${r.company}${r.employees ? ` · ${r.employees} xodim` : ""}` },
+            {
+              key: "src",
+              label: "Manba",
+              render: (r) =>
+                r.source === "TELEGRAM" ? (
+                  r.companyId ? (
+                    <Link to={`/super-admin/companies/${r.companyId}`}>Telegram AI · sinov ochildi</Link>
+                  ) : (
+                    "Telegram AI"
+                  )
+                ) : (
+                  "Sayt"
+                ),
+            },
             { key: "p", label: "Telefon", render: (r) => <a href={`tel:${r.phone.replace(/[^\d+]/g, "")}`}>{r.phone}</a> },
             { key: "m", label: "Izoh", hideOnMobile: true, render: (r) => r.message || "—" },
             {

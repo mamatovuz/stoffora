@@ -1,4 +1,5 @@
 import type { Role } from "../types";
+import type { PlatformAiSettings, SupportBotSettings } from "../support/types";
 
 /*
  * Super Admin Control Center — platforma darajasidagi ma’lumot turlari.
@@ -412,6 +413,10 @@ export interface PlatformSettings {
   demo?: { ttlDays?: number };
   /** Platforma administratorlari uchun 2 bosqichli kirish talab qilinadi. */
   requireAdminMfa?: boolean;
+  /** Telegram support AI (Business hisob orqali). */
+  supportBot?: SupportBotSettings;
+  /** Staffora’ning o‘z AI tokenlari (zaxira) va kompaniyalar uchun oylik ulush. */
+  ai?: PlatformAiSettings;
   updatedAt?: string;
   updatedBy?: string;
 }

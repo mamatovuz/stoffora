@@ -165,8 +165,10 @@ export function LoginPage() {
     setStep("done");
     await new Promise((resolve) => window.setTimeout(resolve, 650));
     await refresh();
-    const from = (location.state as { from?: { pathname?: string } })?.from?.pathname;
-    navigate(from && from !== "/login" ? from : redirect, { replace: true });
+    // Qaytish manzili so‘rov qatori bilan (masalan, /connect?client_id=… — AI ilova ulanishi).
+    const from = (location.state as { from?: { pathname?: string; search?: string } })?.from;
+    const back = from?.pathname && from.pathname !== "/login" ? `${from.pathname}${from.search || ""}` : "";
+    navigate(back || redirect, { replace: true });
   }
 
   async function next() {

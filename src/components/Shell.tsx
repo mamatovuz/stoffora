@@ -115,6 +115,7 @@ const menu: NavItem[] = [
 const systemTabs: [string, string][] = [
   ["/settings", "Kompaniya sozlamalari"],
   ["/settings/ai", "Staffora AI"],
+  ["/settings/mcp", "AI ulanishlar"],
   ["/users", "Foydalanuvchilar"],
   ["/roles", "Rollar"],
   ["/audit", "Audit jurnali"],

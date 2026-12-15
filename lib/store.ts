@@ -172,6 +172,12 @@ function normalizeDatabase(database: Database): Database {
   database.aiTelegramIntegrations ||= [];
   database.aiTelegramLinks ||= [];
   database.aiPairingTokens ||= [];
+  database.mcpTokens ||= [];
+  database.mcpClients ||= [];
+  database.mcpAuthCodes ||= [];
+  database.mcpConfigs ||= [];
+  database.mcpCallLogs ||= [];
+  database.supportChats ||= [];
   return database;
 }
 

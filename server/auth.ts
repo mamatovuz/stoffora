@@ -18,6 +18,11 @@ export interface Session {
    * SUPPORT — vaqt cheklangan yordam kirishi (har bir yozuv auditga tushadi).
    */
   preview?: { id: string; mode: "READ_ONLY" | "SUPPORT"; adminId: string; companyName?: string; expiresAt: string };
+  /**
+   * Amal qaysi kanal orqali kelgani (masalan, «Claude · MCP»). Faqat server o‘zi imzolaydigan
+   * qisqa muddatli ichki tokenlarda bo‘ladi — auditda «Ism (Claude · MCP)» bo‘lib yoziladi.
+   */
+  via?: string;
 }
 export interface EmployeeSession {
   employeeId: string;
@@ -138,7 +143,7 @@ export async function requireAuth(
     // Ism/rasm o‘zgargan bo‘lsa — yangi qiymat ishlatiladi.
     req.session = {
       ...session,
-      name: user.name,
+      name: session.via ? `${user.name} (${session.via})` : user.name,
       role: user.role,
       companyId: activeCompany,
       photoDataUrl: user.photoDataUrl,

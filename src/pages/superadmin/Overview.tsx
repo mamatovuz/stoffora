@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Archive, Building2, CalendarClock, CircleCheck, LifeBuoy, MonitorSmartphone, ShieldAlert, UserCheck, UserX, Users } from "lucide-react";
 import { useApi, usePolling } from "../../hooks";
-import { PageHeader, StatCard } from "../../components/ui";
+import { PageHeader } from "../../components/ui";
 import { ActivityTimeline, DateRangeFilter, ErrorState, Section, Skeleton, StatusBadge, ago, num, rangeQuery, usePlatform, type DateRange } from "./kit";
 import { ChartCard, Columns, HBars, TrendLine } from "./charts";
 
 /*
- * Umumiy ko‘rinish: Dashboard (KPI — haqiqiy ma’lumotdan, platforma holati, ochiq incidentlar, so‘nggi voqealar),
- * Analitika (sana oralig‘i bo‘yicha grafiklar), So‘nggi faollik.
+ * Umumiy ko‘rinish: Dashboard (asosiy raqamlar, o‘sish va davomat, yangi kompaniyalar va demo so‘rovlari —
+ * xatolar/monitoring «Dasturchilar» bo‘limida), Analitika (sana oralig‘i bo‘yicha grafiklar), So‘nggi faollik.
  */
 
 type Check = { key: string; label: string; status: string; detail: string; latencyMs?: number };
@@ -52,83 +51,168 @@ type Analytics = {
 
 const toneOf = (action: string, kind: string) => (kind === "error" ? "bad" : /block|archive|revoke|delete|fail/.test(action) ? "warn" : /create|restore|paid|resolve/.test(action) ? "good" : "default");
 
+type RecentCompany = { id: string; name: string; status: string; plan: string; employees: number; createdAt: string; daysLeft: number | null; subscriptionStatus: string | null };
+type RecentLead = { id: string; name: string; company: string; phone: string; status: "NEW" | "CONTACTED" | "CLOSED"; source?: "WEBSITE" | "TELEGRAM"; companyId?: string; createdAt: string };
+type SupportStats = { stats: { chats: number; activeToday: number; trials: number; trialsToday: number; escalated: number }; settings: { enabled: boolean }; connections: { enabled: boolean }[] };
+
+const pct = (part: number, total: number) => (total > 0 ? Math.round((part / total) * 100) : 0);
+const todayLabel = () => new Date().toLocaleDateString("uz-UZ", { weekday: "long", day: "numeric", month: "long" });
+
+/** Katta raqamli plitka — dashboardning asosiy ko‘rsatkichlari. */
+function Tile({ label, value, foot, to, tone }: { label: string; value: string; foot?: string; to?: string; tone?: "good" | "warn" }) {
+  const body = (
+    <>
+      <span className="sa-tile-label">
+        {tone && <i className={`sa-dot ${tone}`} aria-hidden />}
+        {label}
+      </span>
+      <b className="sa-tile-value">{value}</b>
+      {foot && <span className="sa-tile-foot">{foot}</span>}
+    </>
+  );
+  return to ? (
+    <Link className="sa-tile" to={to}>
+      {body}
+    </Link>
+  ) : (
+    <div className="sa-tile">{body}</div>
+  );
+}
+
 function Dashboard() {
   const { data, error, reload } = useApi<Overview>("/super-admin/overview");
   const { can } = usePlatform();
-  const { data: activities } = useApi<Activity[]>("/super-admin/activities?limit=12");
   const { data: analytics } = useApi<Analytics>(can("analytics.read") ? "/super-admin/analytics?range=30" : null);
+  const { data: recent } = useApi<{ rows: RecentCompany[] }>(can("companies.read") ? "/super-admin/companies?view=live&sort=created&dir=desc&pageSize=6" : null);
+  const { data: leads } = useApi<RecentLead[]>(can("companies.read") ? "/admin/leads" : null);
+  const { data: support } = useApi<SupportStats>(can("settings.read") || can("support.read") ? "/super-admin/support" : null);
   usePolling(() => void reload(true), 60_000);
   if (error) return <ErrorState message={error} onRetry={() => void reload()} />;
   if (!data) return <Skeleton rows={8} />;
   const k = data.kpis;
+  const growth = analytics?.companiesGrowth || [];
+  const added30 = growth.reduce((s, r) => s + r.added, 0);
+  const expected = k.presentToday + k.absentToday;
+  const newLeads = (leads || []).filter((l) => l.status === "NEW").length;
+  const healthy = k.platformHealth === "OK";
   return (
-    <>
-      <PageHeader title="Dashboard" subtitle={`Platforma holati · ${ago(data.generatedAt)} yangilandi`} actions={<StatusBadge value={k.platformHealth} label={`Platforma: ${k.platformHealth === "OK" ? "sog‘lom" : k.platformHealth === "WARN" ? "ogohlantirish" : "muammo"}`} />} />
-      <div className="sa-kpis">
-        <StatCard label="Kompaniyalar" value={num(k.companies)} note={`${k.active} faol · ${k.trial} sinovda`} icon={Building2} />
-        <StatCard label="Bloklangan" value={num(k.blocked)} note={`${k.archived} arxivda · ${k.demo} demo`} icon={Archive} tone={k.blocked ? "red" : undefined} />
-        <StatCard label="Faol xodimlar" value={num(k.employees)} note={`${num(k.branches)} filial`} icon={Users} />
-        <StatCard label="Rahbarlar" value={num(k.leaders)} note="Panel foydalanuvchilari" icon={UserCheck} />
-        <StatCard label="Bugun keldi" value={num(k.presentToday)} note={`${data.today} · grafik bo‘yicha`} icon={CircleCheck} tone="green" />
-        <StatCard label="Bugun kelmadi" value={num(k.absentToday)} note="Ish kuni boshlangan, belgi yo‘q" icon={UserX} tone={k.absentToday ? "amber" : undefined} />
-        <StatCard label="Faol sessiyalar" value={num(k.activeSessions)} note="Oxirgi 30 daqiqa" icon={MonitorSmartphone} />
-        <StatCard label="Xatolar (24 soat)" value={num(k.errors24h)} note="Server 5xx javoblari" icon={ShieldAlert} tone={k.errors24h ? "red" : undefined} />
-        <StatCard label="Ochiq murojaatlar" value={num(k.openTickets)} note="Support Center" icon={LifeBuoy} tone={k.openTickets ? "amber" : undefined} />
-        <StatCard label="Tarifi tugayotgan" value={num(k.expiringSoon)} note="7 kun ichida" icon={CalendarClock} tone={k.expiringSoon ? "amber" : undefined} />
-      </div>
+    <div className="sa-dash">
+      <header className="sa-hello">
+        <div>
+          <p className="sa-hello-date">{todayLabel()}</p>
+          <h1>Dashboard</h1>
+        </div>
+        {can("monitoring.read") ? (
+          <Link className="sa-health" to="/super-admin/monitoring" title="Dasturchilar bo‘limi: monitoring">
+            <i className={`sa-dot ${healthy ? "good" : "warn"}`} aria-hidden />
+            {healthy ? "Tizim barqaror" : "Tizimda ogohlantirish bor"}
+          </Link>
+        ) : (
+          <span className="sa-health">{ago(data.generatedAt)} yangilandi</span>
+        )}
+      </header>
 
-      <div className="sa-grid-2">
-        <Section title="Platforma holati" subtitle="Haqiqiy tekshiruvlar (soxta qiymat yo‘q)" actions={can("monitoring.read") ? <Link className="btn btn-sm" to="/super-admin/monitoring">Monitoring</Link> : undefined}>
-          <ul className="sa-checks">
-            {data.health.checks.map((c) => (
-              <li key={c.key}>
-                <StatusBadge value={c.status} />
-                <span>
-                  <b>{c.label}</b>
-                  <small>{c.detail}</small>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-        <Section title="So‘nggi muhim voqealar" actions={<Link className="btn btn-sm" to="/super-admin/activities">Hammasi</Link>}>
-          {activities ? (
-            <ActivityTimeline items={activities.map((a) => ({ id: a.id, at: a.at, title: a.title, meta: a.actor || undefined, tone: toneOf(a.action, a.kind) }))} />
-          ) : (
-            <Skeleton rows={5} />
-          )}
-        </Section>
-      </div>
+      <section className="sa-tiles" aria-label="Asosiy ko‘rsatkichlar">
+        <Tile label="Kompaniyalar" value={num(k.companies)} foot={`${num(k.active)} faol · ${num(k.trial)} sinovda${analytics ? ` · 30 kunda +${num(added30)}` : ""}`} to={can("companies.read") ? "/super-admin/companies" : undefined} />
+        <Tile label="Xodimlar" value={num(k.employees)} foot={`${num(k.branches)} filial · ${num(k.leaders)} rahbar`} />
+        <Tile label="Bugun ishga keldi" value={num(k.presentToday)} foot={expected ? `${pct(k.presentToday, expected)}% · ${num(k.absentToday)} kishi kelmadi` : "Bugun ish kuni boshlanmagan"} tone={expected ? "good" : undefined} />
+        <Tile label="Sinov muddati tugayapti" value={num(k.expiringSoon)} foot="Keyingi 7 kun ichida" to={can("subscriptions.read") ? "/super-admin/subscriptions" : undefined} tone={k.expiringSoon ? "warn" : undefined} />
+      </section>
 
-      {data.openIncidents.length > 0 && (
-        <Section title="Ochiq incidentlar" actions={<Link className="btn btn-sm" to="/super-admin/incidents">Incidentlar</Link>}>
-          <ul className="sa-checks">
-            {data.openIncidents.map((i) => (
-              <li key={i.id}>
-                <StatusBadge value={i.severity} />
-                <span>
-                  <b>{i.title}</b>
-                  <small>
-                    {i.detail} · {ago(i.lastSeen)}
-                  </small>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
+      <section className="sa-strip" aria-label="Qo‘shimcha ko‘rsatkichlar">
+        <div>
+          <small>Faol sessiyalar</small>
+          <b>{num(k.activeSessions)}</b>
+        </div>
+        <div>
+          <small>Yangi demo so‘rovlari</small>
+          <b>{leads ? num(newLeads) : "—"}</b>
+        </div>
+        <div>
+          <small>Telegram AI · bugun</small>
+          <b>{support ? num(support.stats.activeToday) : "—"}</b>
+        </div>
+        <div>
+          <small>AI ochgan sinovlar</small>
+          <b>{support ? num(support.stats.trials) : "—"}</b>
+        </div>
+        <div>
+          <small>Ochiq murojaatlar</small>
+          <b>{num(k.openTickets)}</b>
+        </div>
+        <div>
+          <small>Bloklangan</small>
+          <b>{num(k.blocked)}</b>
+        </div>
+      </section>
 
       {analytics && (
         <div className="sa-grid-2">
-          <ChartCard title="Kompaniyalar o‘sishi" subtitle="Jami (demo va arxivsiz), 30 kun" table={{ headers: ["Sana", "Jami", "Yangi"], rows: analytics.companiesGrowth.map((r) => [r.date, r.total, r.added]) }}>
+          <ChartCard title="Kompaniyalar o‘sishi" subtitle="Oxirgi 30 kun" table={{ headers: ["Sana", "Jami", "Yangi"], rows: analytics.companiesGrowth.map((r) => [r.date, r.total, r.added]) }}>
             <TrendLine data={analytics.companiesGrowth} x="date" y="total" name="Kompaniyalar" />
           </ChartCard>
-          <ChartCard title="Davomat faolligi" subtitle="Kunlik qaydlar soni, 30 kun" table={{ headers: ["Sana", "Qaydlar", "Xodimlar"], rows: analytics.attendance.map((r) => [r.date, r.records, r.employees]) }}>
+          <ChartCard title="Davomat" subtitle="Kunlik keldi-ketdi qaydlari, 30 kun" table={{ headers: ["Sana", "Qaydlar", "Xodimlar"], rows: analytics.attendance.map((r) => [r.date, r.records, r.employees]) }}>
             <Columns data={analytics.attendance} x="date" y="records" name="Qaydlar" />
           </ChartCard>
         </div>
       )}
-    </>
+
+      <div className="sa-grid-2">
+        {recent && (
+          <Section title="Yangi kompaniyalar" actions={<Link className="sa-more" to="/super-admin/companies">Hammasi</Link>}>
+            {recent.rows.length ? (
+              <ul className="sa-rows">
+                {recent.rows.map((c) => (
+                  <li key={c.id}>
+                    <Link to={`/super-admin/companies/${c.id}`}>
+                      <span className="sa-row-main">
+                        <b>{c.name}</b>
+                        <small>
+                          {c.plan} · {num(c.employees)} xodim
+                        </small>
+                      </span>
+                      <span className="sa-row-side">
+                        <StatusBadge value={c.subscriptionStatus || c.status} />
+                        <small>{ago(c.createdAt)}</small>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="sa-empty">Hozircha kompaniya yo‘q</p>
+            )}
+          </Section>
+        )}
+        {leads && (
+          <Section title="Demo so‘rovlari" subtitle="Sayt va Telegram support AI orqali" actions={<Link className="sa-more" to="/super-admin/leads">Hammasi</Link>}>
+            {leads.length ? (
+              <ul className="sa-rows">
+                {leads.slice(0, 6).map((l) => (
+                  <li key={l.id}>
+                    <Link to={l.companyId ? `/super-admin/companies/${l.companyId}` : "/super-admin/leads"}>
+                      <span className="sa-row-main">
+                        <b>{l.company || l.name}</b>
+                        <small>
+                          {l.name} · {l.source === "TELEGRAM" ? "Telegram AI" : "Sayt"}
+                          {l.companyId ? " · sinov ochildi" : ""}
+                        </small>
+                      </span>
+                      <span className="sa-row-side">
+                        {l.status === "NEW" && <i className="sa-dot info" aria-label="Yangi" />}
+                        <small>{ago(l.createdAt)}</small>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="sa-empty">So‘rov yo‘q</p>
+            )}
+          </Section>
+        )}
+      </div>
+    </div>
   );
 }
 
