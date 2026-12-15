@@ -23,7 +23,14 @@ beforeAll(async () => {
   });
   ({ slimPhotos } = await import("../server/media"));
 });
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => {
+  // Windows’da SQLite fayli hali ochiq bo‘lishi mumkin (EBUSY) — vaqtinchalik papka keyin o‘chadi.
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    /* ignore */
+  }
+});
 
 function send(body: unknown) {
   let out: unknown;

@@ -82,6 +82,17 @@ describe("taqvim", () => {
     expect(body.stats.plannedMinutes).toBe(21 * 540);
   });
   it("kun tafsiloti: qaydnoma rasm va koordinata bilan; eski yozuv tiklanadi", async () => {
+    // Belgi rasmlari 62 kun saqlanadi, sanalar esa qotirilgan — "bugun"ni 2026-09-01 dan 44 kun keyinga
+    // qo‘yamiz, aks holda test real vaqt o‘tishi bilan o‘z-o‘zidan yiqiladi.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-15T07:00:00Z"));
+    try {
+      await dayDetails();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  async function dayDetails() {
     const day = (await get("/api/mini/history/day?date=2026-09-01")).body;
     expect(day.marks.map((m: any) => m.kind)).toEqual(["IN", "OUT"]);
     expect(day.marks[0].photo).toMatch(/^data:image\/png;base64,/);
@@ -93,7 +104,7 @@ describe("taqvim", () => {
     const sick = (await get("/api/mini/history/day?date=2026-09-03")).body;
     expect(sick.plan.leave).toBe("SICK");
     expect(sick.requests[0].kind).toBe("Ta’til / ruxsat");
-  });
+  }
   it("grafigim (monthPlan): kun holati taqvim bilan bir xil, kechki smena soati to‘g‘ri", async () => {
     const { monthPlan } = await import("../server/month-plan");
     const db = await store.readDb();

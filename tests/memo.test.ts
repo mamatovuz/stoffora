@@ -6,7 +6,14 @@ import { afterAll, describe, expect, it } from "vitest";
 /* Rahbar paneli keshi: bir xil so‘rov qayta hisoblanmaydi, ma’lumot o‘zgarsa — darhol yangisi. */
 const dir = mkdtempSync(path.join(tmpdir(), "staffora-memo-"));
 process.env.SQLITE_PATH = path.join(dir, "test.sqlite");
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => {
+  // Windows’da SQLite fayli hali ochiq bo‘lishi mumkin (EBUSY) — vaqtinchalik papka keyin o‘chadi.
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    /* ignore */
+  }
+});
 
 describe("memo", () => {
   it("yozuvdan keyin qayta hisoblaydi, kalit bo‘yicha ajratadi", async () => {
