@@ -64,10 +64,21 @@ export function HistoryCalendar({
   const [version, setVersion] = useState(0);
   const colors: Record<Tone, string> = { ontime: "#5BA24A", working: "#5BA24A", restwork: c.accent, late: "#E8A03A", absent: "#E5484D", leave: "#8B5CF6", off: `${c.accent}33`, future: c.tint, none: c.tint };
 
-  useEffect(() => {
-    let live = true;
+  // So‘rov o‘zgarsa (oy, kun yoki tuzatishdan keyin) — eski natija effekt’siz, shu render’dayoq tozalanadi.
+  const [monthReq, setMonthReq] = useState({ fetcher, base, month, version });
+  if (monthReq.fetcher !== fetcher || monthReq.base !== base || monthReq.month !== month || monthReq.version !== version) {
+    setMonthReq({ fetcher, base, month, version });
     setData(null);
     setError("");
+  }
+  const [dayReq, setDayReq] = useState({ fetcher, base, selected, version });
+  if (dayReq.fetcher !== fetcher || dayReq.base !== base || dayReq.selected !== selected || dayReq.version !== version) {
+    setDayReq({ fetcher, base, selected, version });
+    setDay(null);
+  }
+
+  useEffect(() => {
+    let live = true;
     fetcher<MonthData>(`${base}?month=${month}`)
       .then((d) => live && setData(d))
       .catch((e) => live && setError(e instanceof Error ? e.message : "Xatolik"));
@@ -77,7 +88,6 @@ export function HistoryCalendar({
   }, [fetcher, base, month, version]);
   useEffect(() => {
     let live = true;
-    setDay(null);
     fetcher<DayData>(`${base}/day?date=${selected}`)
       .then((d) => live && setDay(d))
       .catch(() => undefined);

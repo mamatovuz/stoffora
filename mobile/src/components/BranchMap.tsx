@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "@/components/T";
 import { mediaUri } from "@/lib/config";
@@ -66,10 +66,9 @@ export function BranchMap({ rows, branches }: { rows: MapRow[]; branches: Branch
   const [focus, setFocus] = useState(active.length === 1 ? active[0].id : "ALL");
   const [filter, setFilter] = useState<Filter>("ALL");
   const [selected, setSelected] = useState<string | null>(null);
-  useEffect(() => {
-    if (focus !== "ALL" && !active.some((b) => b.id === focus)) setFocus(active.length === 1 ? active[0].id : "ALL");
-    else if (focus === "ALL" && active.length === 1) setFocus(active[0].id);
-  }, [active, focus]);
+  // Filiallar ro‘yxati o‘zgarsa — tanlangan filial to‘g‘rilanadi (effekt’siz, shu render’dayoq).
+  if (focus !== "ALL" && !active.some((b) => b.id === focus)) setFocus(active.length === 1 ? active[0].id : "ALL");
+  else if (focus === "ALL" && active.length === 1) setFocus(active[0].id);
   if (!active.length) return <Empty icon="map-outline" title="Filiallar koordinatasi kiritilmagan" text="Saytda: Tashkilot → Filiallar → tahrirlash — xarita shundan keyin chiqadi." />;
 
   // Xodim keldi qilgan filialda ko‘rinadi (hali kelmagan — o‘z filialida).

@@ -45,7 +45,7 @@ export default function FaceCheck() {
   const [phase, setPhase] = useState<Phase>("face");
   const [place, setPlace] = useState<Placement | "loading">("loading");
   const [percent, setPercent] = useState<number | null>(null);
-  const [pass, setPass] = useState(65);
+  const [, setPass] = useState(65);
   const [green, setGreen] = useState(false);
   /** Yuz mos keldi — endi jonlilik: «boshingizni biroz buring». */
   const [turnAsk, setTurnAsk] = useState(false);
@@ -63,7 +63,8 @@ export default function FaceCheck() {
   const [area, setArea] = useState<{ w: number; h: number } | null>(null);
   // Oxirgi aniqlangan yuz (rasmga nisbatan 0..1) — ramka shu joyga suriladi.
   const [faceBox, setFaceBox] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
-  const anim = useRef({ left: new Animated.Value(0), top: new Animated.Value(0), size: new Animated.Value(0), ready: false }).current;
+  const [anim] = useState(() => ({ left: new Animated.Value(0), top: new Animated.Value(0), size: new Animated.Value(0) }));
+  const animReady = useRef(false);
 
   useEffect(() => {
     alive.current = true;
@@ -75,29 +76,45 @@ export default function FaceCheck() {
   }, []);
 
   /* ---------------------------------------------------- joylashuv --- */
-  const locate = useCallback(async (fresh: boolean) => {
-    setGpsError("");
-    const perm = await locationPermission(true);
-    if (perm !== "granted") {
-      setGpsError("Joylashuvga ruxsat berilmagan");
-      throw new Error("Joylashuvga ruxsat berilmagan. Sozlamalardan Staffora uchun joylashuvni yoqing.");
-    }
-    if (!fresh) {
-      const quick = await quickFix();
-      if (quick && alive.current) setFix(quick);
-    }
-    try {
-      const next = await currentFix();
-      if (alive.current) setFix(next);
-      return next;
-    } catch (reason) {
-      setGpsError(errorText(reason, "Joylashuv aniqlanmadi"));
-      throw reason;
-    }
-  }, []);
+  // Holat faqat promise javoblarida yangilanadi — effekt ichida sinxron setState yo‘q.
+  const findFix = useCallback(
+    (fresh: boolean): Promise<Fix> =>
+      locationPermission(true)
+        .then(async (perm) => {
+          if (perm !== "granted") {
+            setGpsError("Joylashuvga ruxsat berilmagan");
+            throw new Error("Joylashuvga ruxsat berilmagan. Sozlamalardan Staffora uchun joylashuvni yoqing.");
+          }
+          if (!fresh) {
+            const quick = await quickFix();
+            if (quick && alive.current) setFix(quick);
+          }
+        })
+        .then(() =>
+          currentFix().then(
+            (next) => {
+              if (alive.current) setFix(next);
+              return next;
+            },
+            (reason) => {
+              setGpsError(errorText(reason, "Joylashuv aniqlanmadi"));
+              throw reason;
+            },
+          ),
+        ),
+    [],
+  );
+  const locate = useCallback(
+    (fresh: boolean) => {
+      setGpsError("");
+      return findFix(fresh);
+    },
+    [findFix],
+  );
+  // Birinchi ochilishda gpsError allaqachon bo‘sh — tozalash shart emas.
   useEffect(() => {
-    void locate(false).catch(() => undefined);
-  }, [locate]);
+    void findFix(false).catch(() => undefined);
+  }, [findFix]);
 
   /* --------------------------------------- GPS → (QR) → davomat --- */
   const afterFace = async () => {
@@ -377,11 +394,11 @@ export default function FaceCheck() {
   }, [area, faceBox, phase]);
   useEffect(() => {
     if (!frameBox) return;
-    if (!anim.ready) {
+    if (!animReady.current) {
       anim.left.setValue(frameBox.left);
       anim.top.setValue(frameBox.top);
       anim.size.setValue(frameBox.size);
-      anim.ready = true;
+      animReady.current = true;
       return;
     }
     const spring = (v: Animated.Value, to: number) => Animated.spring(v, { toValue: to, useNativeDriver: false, speed: 14, bounciness: 4 });
@@ -581,7 +598,7 @@ function SavedOffline({ action, time, branchName }: { action: string; time: stri
 /** Natija: faqat server qayd etgandan keyin ko‘rsatiladi. */
 function Receipt({ action, attendance, percent, branchName, distance }: { action: string; attendance: Attendance; percent: number | null; branchName?: string; distance: number | null }) {
   const insets = useSafeAreaInsets();
-  const scale = useRef(new Animated.Value(0.6)).current;
+  const [scale] = useState(() => new Animated.Value(0.6));
   useEffect(() => {
     Animated.spring(scale, { toValue: 1, friction: 5, useNativeDriver: true }).start();
   }, [scale]);

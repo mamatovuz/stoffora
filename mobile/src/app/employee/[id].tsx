@@ -7,7 +7,7 @@ import { Text } from "@/components/T";
 import { Badge, Card, ErrorBox, Icon, Loading, Segmented, haptic, type IconName } from "@/components/ui";
 import { errorText } from "@/lib/api";
 import { mediaUri } from "@/lib/config";
-import { dateUz, dayTitle, duration, som } from "@/lib/format";
+import { dateUz, dayTitle, som } from "@/lib/format";
 import { can, managerAuth, mcall, type ManagerAuth } from "@/lib/manager";
 import { FineSheet } from "@/components/MoneyTools";
 import { HistoryCalendar } from "@/components/HistoryCalendar";
@@ -74,10 +74,10 @@ export default function EmployeeProfile() {
   const [life, setLife] = useState<Lifecycle | null>(null);
   const [editing, setEditing] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [a, detail, , , branches, departments, positions] = await Promise.all([
+  /** Profil ma’lumotlari — holat faqat javobdan keyin yangilanadi. */
+  const fetchProfile = useCallback(
+    () =>
+      Promise.all([
         managerAuth(),
         mcall<Detail>(`/employees/${id}`),
         mcall<EmpDoc[]>(`/employees/${id}/documents`).then(setDocs).catch(() => setDocs([])),
@@ -85,20 +85,30 @@ export default function EmployeeProfile() {
         mcall<Named[]>("/branches").catch(() => []),
         mcall<Named[]>("/departments").catch(() => []),
         mcall<Named[]>("/positions").catch(() => []),
-      ]);
-      setAuth(a);
-      setData(detail);
-      setNames({ branches, departments, positions });
-      setError("");
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
+      ])
+        .then(([a, detail, , , branches, departments, positions]) => {
+          setAuth(a);
+          setData(detail);
+          setNames({ branches, departments, positions });
+          setError("");
+        })
+        .catch((e) => setError(errorText(e)))
+        .finally(() => setLoading(false)),
+    [id],
+  );
+  const load = useCallback(() => {
+    setLoading(true);
+    return fetchProfile();
+  }, [fetchProfile]);
+  // Yangi xodim (id) ochilganda yuklanish holati effekt’siz, shu render’dayoq yoqiladi.
+  const [loadingId, setLoadingId] = useState<string | null>(null);
+  if (loadingId !== id) {
+    setLoadingId(id);
+    setLoading(true);
+  }
   useEffect(() => {
-    void load();
-  }, [load]);
+    void fetchProfile();
+  }, [fetchProfile]);
   const canEditProfile = Boolean(auth && can(auth.user.role, "employees.edit") && data);
   useLayoutEffect(() => {
     navigation.setOptions({

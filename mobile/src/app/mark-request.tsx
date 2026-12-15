@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/components/T";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -36,11 +36,13 @@ export default function MarkRequest() {
   const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState("");
 
-  useEffect(() => {
-    if (!data) return;
+  // Ma’lumot kelganda bo‘sh sana/filial to‘ldiriladi (effekt’siz, shu render’dayoq).
+  const [seenData, setSeenData] = useState<MarksData | undefined>(undefined);
+  if (data && data !== seenData) {
+    setSeenData(data);
     setDate((d) => d || data.today);
     setBranchId((b) => b || data.homeBranchId || data.branches[0]?.id || "");
-  }, [data]);
+  }
   // Oxirgi 31 kun — bugundan orqaga.
   const days = useMemo(() => {
     if (!data) return [];
@@ -49,9 +51,8 @@ export default function MarkRequest() {
     return list;
   }, [data]);
   const max = data && date === data.today ? data.now : undefined;
-  useEffect(() => {
-    if (max && time > max) setTime("");
-  }, [max, time]);
+  // Bugun uchun hali kelmagan vaqt tanlangan bo‘lsa — tozalanadi.
+  if (max && time > max) setTime("");
   const valid = Boolean(date && time && branchId && comment.trim().length >= 3);
 
   const send = async () => {

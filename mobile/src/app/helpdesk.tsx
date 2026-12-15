@@ -108,7 +108,12 @@ function NewTicket({ visible, kind, categories, onClose, onSaved }: { visible: b
   const [anonymous, setAnonymous] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => setCategory(kind === "FEEDBACK" ? "IDEA" : "SALARY"), [kind]);
+  // Tur almashsa — toifa shu turning birinchisiga qaytadi (effekt’siz, shu render’dayoq).
+  const [categoryKind, setCategoryKind] = useState(kind);
+  if (categoryKind !== kind) {
+    setCategoryKind(kind);
+    setCategory(kind === "FEEDBACK" ? "IDEA" : "SALARY");
+  }
   const save = async () => {
     setBusy(true);
     setError("");
