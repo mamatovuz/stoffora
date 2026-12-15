@@ -69,6 +69,7 @@ export const MODULES = [
   { key: "photoChannel", label: "Rasm kanali", description: "Keldi-ketdi rasmlari Telegram kanalga", group: "channels", settingsTabs: ["channel"], api: ["/company/photo-channel"] },
   { key: "mobileApp", label: "Mobil ilova", description: "Xodimlar uchun Android/iOS ilova", group: "channels", settingsTabs: ["apps"], api: ["/mobile-devices"], mini: ["/mini/mobile"] },
   { key: "integrations", label: "Integratsiyalar", description: "Xodimlar boti (HR bot) bilan sinxronlash", group: "channels", settingsTabs: ["integrations"], api: ["/integrations"] },
+  { key: "mcp", label: "AI ulanishlar (MCP)", description: "Claude, ChatGPT, Cursor kabi AI ilovalar panelga ulanadi", group: "channels", pages: ["/settings/mcp", "/connect"], api: ["/mcp"] },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleKey = (typeof MODULES)[number]["key"];

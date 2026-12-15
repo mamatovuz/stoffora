@@ -97,6 +97,12 @@ export function emptyDatabase(): Database {
     aiTelegramIntegrations: [],
     aiTelegramLinks: [],
     aiPairingTokens: [],
+    mcpTokens: [],
+    mcpClients: [],
+    mcpAuthCodes: [],
+    mcpConfigs: [],
+    mcpCallLogs: [],
+    supportChats: [],
   };
 }
 

@@ -17,8 +17,10 @@ import type {
   UserPlatformFields,
   WebhookEndpoint,
 } from "./platform/types";
+import type { SupportChat } from "./support/types";
 import type { AgreementAcceptance, AgreementWithdrawalRequest, CorporateAgreement, CorporateApproval, CorporateAuditEntry, CorporateInvestment, CorporateLedgerEntry, CorporateParticipant, CorporateTransaction, EconomicInterestVersion, LegalOwnershipRecord, ParticipantWalletEntry, ProfitDistribution, ReserveExpense, WithdrawalRequest } from "./corporate/types";
 import type { AiActionExecution, AiConfig, AiConversation, AiMessage, AiPairingToken, AiTelegramIntegration, AiTelegramLink, AiUsageLog } from "./ai/types";
+import type { McpAuthCode, McpCallLog, McpClient, McpConfig, McpToken } from "./mcp/types";
 
 export type Role =
   | "SUPER_ADMIN"
@@ -598,6 +600,8 @@ export interface User extends UserPlatformFields {
   screenLock?: { enabled: boolean; minutes: number; passwordHash?: string };
   /** Mobil ilovaga kirish logini (direktor@staffora.uz) — parol: panel paroli. Bir marta beriladi. */
   mobileLogin?: string;
+  /** Telefon (+998…) — panelga login sifatida ham ishlaydi (Telegram support ochgan sinov hisoblari). */
+  phone?: string;
 }
 export interface PanelSession {
   id: string;
@@ -695,6 +699,11 @@ export interface Lead {
   employees?: string;
   message?: string;
   status: "NEW" | "CONTACTED" | "CLOSED";
+  /** Qayerdan keldi: sayt formasi yoki Telegram support AI. */
+  source?: "WEBSITE" | "TELEGRAM";
+  /** Telegram orqali avtomatik ochilgan sinov kompaniyasi. */
+  companyId?: string;
+  telegram?: string;
   createdAt: string;
 }
 
@@ -805,6 +814,14 @@ export interface Database {
   aiTelegramIntegrations: AiTelegramIntegration[];
   aiTelegramLinks: AiTelegramLink[];
   aiPairingTokens: AiPairingToken[];
+  /* --- MCP (Claude, ChatGPT va boshqa AI ilovalar ulanishi) --- */
+  mcpTokens: McpToken[];
+  mcpClients: McpClient[];
+  mcpAuthCodes: McpAuthCode[];
+  mcpConfigs: McpConfig[];
+  mcpCallLogs: McpCallLog[];
+  /* --- Telegram support AI (Business hisob) --- */
+  supportChats: SupportChat[];
 }
 export interface PayoutCard {
   companyId: string;

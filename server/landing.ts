@@ -181,8 +181,22 @@ export function indexWithConfig(file: string, config: ReturnType<typeof siteConf
       output = output.replace("</head>", `<link rel="canonical" href="${url}" /><meta property="og:url" content="${url}" /></head>`);
     }
   }
-  return output.replace("</head>", `<script id="staffora-site" type="application/json">${json}</script></head>`);
+  return output.replace("</head>", `${verificationMeta()}<script id="staffora-site" type="application/json">${json}</script></head>`);
 }
+
+/**
+ * Google Search Console va Yandex Webmaster tasdiqlash teglari (landing build’i ham shu
+ * o‘zgaruvchilarni o‘qiydi). Kod faqat harf, raqam, `-` va `_` dan iborat bo‘lishi kerak.
+ */
+export function verificationMeta(env: NodeJS.ProcessEnv = process.env) {
+  const safe = (value?: string) => (value && /^[\w-]{6,120}$/.test(value.trim()) ? value.trim() : "");
+  const google = safe(env.GOOGLE_SITE_VERIFICATION);
+  const yandex = safe(env.YANDEX_VERIFICATION);
+  return `${google ? `<meta name="google-site-verification" content="${google}" />` : ""}${yandex ? `<meta name="yandex-verification" content="${yandex}" />` : ""}`;
+}
+
+/** Panel hostida faqat kirish va ochiq sahifalar indekslanadi; qolgan SPA yo‘llari — noindex. */
+export const panelIndexable = (pathname: string) => (PANEL_PUBLIC_PATHS as readonly string[]).includes(pathname.replace(/\/+$/, "") || "/");
 
 /* ======================================================= demo arizalar === */
 type Handler = (req: Request, res: Response) => Promise<unknown>;

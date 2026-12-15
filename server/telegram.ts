@@ -14,6 +14,10 @@ import { audit, readDb, updateDb } from "../lib/store";
 import { duration, phoneKey, tashkentClock, tashkentIsoDate } from "../lib/format";
 import type { Database, Employee } from "../lib/types";
 import { dayPlan, shiftDateAt } from "../lib/schedule";
+import { attachSupportHandlers, SUPPORT_UPDATES } from "./support/bot";
+
+/** Bot qabul qiladigan update turlari: xodimlar uchun xabar/tugmalar + Telegram Business (support AI). */
+const ALLOWED_UPDATES = ["message", "callback_query", ...SUPPORT_UPDATES] as const;
 
 type TelegramBotState = {
   state: "disabled" | "starting" | "running" | "error";
@@ -467,6 +471,9 @@ Endi Sozlamalar → Xavfsizlik bo‘limida 2 bosqichli kirishni yoqishingiz mumk
     );
   });
 
+  // Support hisobiga (Telegram Business) yozilgan xabarlar — AI javob beradi.
+  attachSupportHandlers(bot);
+
   bot.on("message:contact", async (ctx) => {
     const contact = ctx.message.contact;
     if (!ctx.from || contact.user_id !== ctx.from.id) {
@@ -576,7 +583,7 @@ Endi Sozlamalar → Xavfsizlik bo‘limida 2 bosqichli kirishni yoqishingiz mumk
       try {
         await bot.api.setWebhook(`${baseUrl}/api/telegram/webhook`, {
           secret_token: secretToken,
-          allowed_updates: ["message", "callback_query"],
+          allowed_updates: ALLOWED_UPDATES,
           drop_pending_updates: false,
         });
         botState = {
@@ -619,7 +626,7 @@ async function runPolling(bot: Bot, username: string, webAppUrl: string) {
   while (!stopping) {
     try {
       await bot.start({
-        allowed_updates: ["message", "callback_query"],
+        allowed_updates: ALLOWED_UPDATES,
         drop_pending_updates: false,
         onStart: () => {
           delay = 5_000;

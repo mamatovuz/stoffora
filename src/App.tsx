@@ -92,6 +92,8 @@ const PrivacyPage = lazy(() => import("./pages/public/PrivacyPage").then((m) => 
 const TermsPage = lazy(() => import("./pages/public/TermsPage").then((m) => ({ default: m.TermsPage })));
 const SupportCenterPage = lazy(() => import("./pages/public/SupportCenterPage").then((m) => ({ default: m.SupportCenterPage })));
 const AiSettingsPage = lazy(() => import("./pages/AiSettings").then((m) => ({ default: m.AiSettingsPage })));
+const McpSettingsPage = lazy(() => import("./pages/Mcp").then((m) => ({ default: m.McpSettingsPage })));
+const ConnectPage = lazy(() => import("./pages/Mcp").then((m) => ({ default: m.ConnectPage })));
 const CorporatePortalApp = lazy(() => import("./pages/CorporatePortal").then((m) => ({ default: m.CorporatePortalApp })));
 const AnalyticsPage = lazy(() =>
   import("./pages/Analytics").then((m) => ({ default: m.AnalyticsPage })),
@@ -147,6 +149,15 @@ export default function App() {
           }
         />
         <Route path="/preview" element={<PreviewEntry />} />
+        {/* Claude / ChatGPT ulanishiga rozilik (OAuth) — menyusiz, butun ekran. */}
+        <Route
+          path="/connect"
+          element={
+            <Protected>
+              <ConnectPage />
+            </Protected>
+          }
+        />
         <Route
           path="/super-admin/*"
           element={
@@ -203,6 +214,7 @@ export default function App() {
           <Route path="/users" element={<UsersPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/ai" element={<AiSettingsPage />} />
+          <Route path="/settings/mcp" element={<McpSettingsPage />} />
           <Route path="/app-support" element={<SupportPage />} />
         </Route>
         <Route path="*" element={<HomeRedirect />} />

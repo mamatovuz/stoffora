@@ -85,6 +85,9 @@ export const pagePermissions: Record<string, string[]> = {
   "/roles": ["settings.manage"],
   "/settings": [],
   "/settings/ai": ["settings.manage"],
+  // MCP: har bir rahbar o‘z ruxsatlari bilan ulanadi (kompaniya sozlamasi — faqat settings.manage).
+  "/settings/mcp": [],
+  "/connect": [],
 };
 
 /**

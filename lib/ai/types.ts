@@ -126,7 +126,9 @@ export interface AiUsageLog {
   inputTokens: number;
   outputTokens: number;
   estimatedCostMicros: number;
-  channel: "WEB" | "TELEGRAM";
+  channel: "WEB" | "TELEGRAM" | "SUPPORT";
+  /** Kimning tokeni: mijozniki yoki Staffora zaxirasi. */
+  source?: "CLIENT" | "PLATFORM";
   createdAt: string;
 }
 
