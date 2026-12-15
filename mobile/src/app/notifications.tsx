@@ -31,7 +31,10 @@ export default function NotificationsScreen() {
 
   // Sahifadan chiqqanda ko‘rilgan bildirishnomalar o‘qilgan bo‘ladi (bosh sahifadan yo‘qoladi).
   const unreadRef = useRef(0);
-  unreadRef.current = data?.unread || 0;
+  const unread = data?.unread || 0;
+  useEffect(() => {
+    unreadRef.current = unread;
+  }, [unread]);
   useEffect(
     () => () => {
       if (!unreadRef.current) return;

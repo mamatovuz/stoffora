@@ -36,7 +36,10 @@ export function FineSheet({ visible, direct, onClose, onDone, preset }: { visibl
     }, 250);
     return () => clearTimeout(timer);
   }, [q, picked, visible]);
-  useEffect(() => {
+  // Oyna ochilganda — oldindan tanlangan xodim; yopilganda — forma tozalanadi (effekt’siz, shu render’dayoq).
+  const [seenVisible, setSeenVisible] = useState<boolean | null>(null);
+  if (seenVisible !== visible) {
+    setSeenVisible(visible);
     if (visible && preset) setPicked(preset);
     if (!visible) {
       setPicked(null);
@@ -45,7 +48,7 @@ export function FineSheet({ visible, direct, onClose, onDone, preset }: { visibl
       setError("");
       setQ("");
     }
-  }, [visible]);
+  }
   const value = parse(amount);
   const save = async () => {
     if (!picked) return;
@@ -204,13 +207,18 @@ export function MoneyView({ canAdvances, canFines, reloadKey }: { canAdvances: b
         },
       },
     ]);
+  // Ruxsat bo‘lmagan bo‘lim — bo‘sh ro‘yxat (effekt’siz, shu render’dayoq; har qayta yuklashda ham).
+  const [seenLoad, setSeenLoad] = useState<{ canAdvances: boolean; canFines: boolean; reloadKey: number; tick: number } | null>(null);
+  if (!seenLoad || seenLoad.canAdvances !== canAdvances || seenLoad.canFines !== canFines || seenLoad.reloadKey !== reloadKey || seenLoad.tick !== tick) {
+    setSeenLoad({ canAdvances, canFines, reloadKey, tick });
+    if (!canAdvances) setAdvances([]);
+    if (!canFines) setFines([]);
+  }
   useEffect(() => {
     const month = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 7);
     if (canAdvances) mcall<NonNullable<typeof summary>>(`/finance/summary?month=${month}`).then(setSummary).catch(() => undefined);
     if (canAdvances) mcall<{ rows: AdvanceRow[] }>(`/advances/recipients?month=${month}`).then((r) => setAdvances(r.rows)).catch((e) => setError(errorText(e)));
-    else setAdvances([]);
     if (canFines) mcall<FineRow[]>(`/fines?month=${month}`).then((r) => setFines(r.filter((f) => f.status === "APPROVED"))).catch((e) => setError(errorText(e)));
-    else setFines([]);
   }, [canAdvances, canFines, reloadKey, tick]);
   const [month] = useState(() => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 7));
   /** Avans ro‘yxati Excel’da: kartaga o‘tkazish (bank), naqd qaydnoma, barcha so‘rovlar. */

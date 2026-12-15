@@ -30,7 +30,8 @@ export default function BadgeScan() {
     haptic.medium();
     void mcall<Result>(`/badge/verify?token=${encodeURIComponent(e.data)}`)
       .then((r) => {
-        r.valid ? haptic.success() : haptic.error();
+        if (r.valid) haptic.success();
+        else haptic.error();
         setResult(r);
       })
       .catch((reason) => {

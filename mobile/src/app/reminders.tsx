@@ -22,9 +22,8 @@ export default function Reminders() {
   const [prefs, setPrefs] = useState<Prefs | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  useEffect(() => {
-    if (data && !prefs) setPrefs(data);
-  }, [data, prefs]);
+  // Birinchi kelgan sozlamalar mahalliy holatga olinadi (effekt’siz, shu render’dayoq).
+  if (data && !prefs) setPrefs(data);
 
   const update = async (next: Prefs) => {
     setPrefs(next);
@@ -112,9 +111,12 @@ function NotifyPrefsCard() {
   const { c } = useTheme();
   const { data, reload } = useData<NotifyPrefs>("/mini/notify-prefs", { maxAgeMs: 0 });
   const [local, setLocal] = useState<NotifyPrefs | null>(null);
-  useEffect(() => {
-    if (data) setLocal(data);
-  }, [data]);
+  // Serverdan yangi javob kelganda mahalliy nusxa yangilanadi (effekt’siz, shu render’dayoq).
+  const [seenData, setSeenData] = useState<NotifyPrefs | undefined>(undefined);
+  if (data && data !== seenData) {
+    setSeenData(data);
+    setLocal(data);
+  }
   if (!local) return null;
   const toggle = async (key: string, enabled: boolean) => {
     haptic.select();
