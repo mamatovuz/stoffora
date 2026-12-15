@@ -89,9 +89,15 @@ const hm = (minutes?: number) => {
   const total = Math.max(0, Math.round(minutes || 0));
   return total ? `${Math.floor(total / 60)} soat ${String(total % 60).padStart(2, "0")} daq` : "—";
 };
+/** Toshkent vaqti bo‘yicha salomlashuv (sarlavha uchun). */
+function greeting() {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+  return hour >= 5 && hour < 12 ? "Xayrli tong" : hour >= 12 && hour < 18 ? "Xayrli kun" : "Xayrli kech";
+}
 
 export function DashboardPage() {
   const { user } = useAuth();
+  const firstName = (user?.name || "").trim().split(/\s+/)[0] || "";
   const today = useMemo(() => tashkentIsoDate(), []);
   const [date, setDate] = useState(today);
   const [days, setDays] = useState<Days>("7");
@@ -125,8 +131,16 @@ export function DashboardPage() {
     <div className={`page tp-page ${loading ? "is-refreshing" : ""}`}>
       <header className="tp-head">
         <div>
-          <h1>Boshqaruv paneli</h1>
-          <p>{isToday ? `Bugun, ${dateLongUz(date, true)}` : `${dateLongUz(date, true)} holatiga ko‘ra`}</p>
+          <p className="tp-eyebrow">{isToday ? `Bugun, ${dateLongUz(date, true)}` : `${dateLongUz(date, true)} holatiga ko‘ra`}</p>
+          <h1>
+            {isToday && firstName ? (
+              <>
+                <span>{greeting()}</span>, {firstName}
+              </>
+            ) : (
+              "Boshqaruv paneli"
+            )}
+          </h1>
         </div>
         <div className="tp-head-actions">
           <DatePick value={date} max={today} onChange={setDate} />

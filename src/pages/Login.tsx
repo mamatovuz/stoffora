@@ -13,14 +13,13 @@ import {
   KeyRound,
   LoaderCircle,
   Lock,
-  LogIn,
   Mail,
-  MessageSquareText,
   Phone,
   RefreshCw,
   Smartphone,
   User,
   UserCheck,
+  Wallet,
   X,
 } from "lucide-react";
 import { Logo } from "../components/Logo";
@@ -252,10 +251,10 @@ export function LoginPage() {
 
   const head =
     step === "code"
-      ? { Icon: MessageSquareText, title: "Tasdiqlash kodi" }
+      ? { title: "Tasdiqlash kodi", sub: "6 xonali kodni kiriting" }
       : step === "done"
-        ? { Icon: UserCheck, title: "Xush kelibsiz" }
-        : { Icon: LogIn, title: "Kirish" };
+        ? { title: "Xush kelibsiz", sub: "Panel ochilmoqda" }
+        : { title: "Hisobingizga kiring", sub: "Staffora boshqaruv paneli" };
   const goLabel = busy
     ? { email: "Kirilmoqda", phone: "Yuborilmoqda", code: "Tekshirilmoqda", done: "" }[step]
     : { email: "Kirish", phone: "Kod yuborish", code: "Tasdiqlash", done: "" }[step];
@@ -293,8 +292,11 @@ export function LoginPage() {
 
   return (
     <main className="lg-page" id="main-content">
+      <section className="lg-side">
       <div className="lg-wrap">
-        <Logo />
+        <a className="lg-logo" href="https://staffora.uz" aria-label="Staffora — bosh sahifa">
+          <Logo />
+        </a>
         <form
           className="lg-card"
           noValidate
@@ -305,10 +307,12 @@ export function LoginPage() {
         >
           <AutoHeight>
             <div className="lg-head">
-              <head.Icon key={head.title} size={22} className="lg-pop" aria-hidden />
               <h1 key={`t-${head.title}`} className="lg-morph">
                 {head.title}
               </h1>
+              <p key={`s-${head.sub}`} className="lg-morph">
+                {head.sub}
+              </p>
             </div>
 
             {(step === "email" || step === "phone") && (
@@ -512,8 +516,72 @@ export function LoginPage() {
         </form>
         <p className="auth-foot">© {new Date().getFullYear()} Staffora</p>
       </div>
-      {termsOpen && terms && <TermsModal terms={terms} onClose={() => setTermsOpen(false)} onAccept={() => (setAccepted(true), setTermsOpen(false))} />}
+      </section>
+      <LoginVisual />
+      {termsOpen && terms &&<TermsModal terms={terms} onClose={() => setTermsOpen(false)} onAccept={() => (setAccepted(true), setTermsOpen(false))} />}
     </main>
+  );
+}
+
+/*
+ * O‘ng panel: mahsulot ruhidagi sokin kompozitsiya — bugungi holat va iOS uslubidagi
+ * bildirishnomalar. Faqat bezak (ekran o‘quvchidan yashirin), tarmoq so‘rovi yo‘q;
+ * 980px dan tor ekranda ko‘rsatilmaydi. Animatsiya bir marta: kirishda ohista ko‘tariladi.
+ */
+function LoginVisual() {
+  const notes: { tone: string; Icon: typeof UserCheck; title: string; meta: string; time: string }[] = [
+    { tone: "green", Icon: UserCheck, title: "Dildora Ahmedova keldi", meta: "08:58 · Face ID", time: "hozir" },
+    { tone: "blue", Icon: Wallet, title: "Ish haqi hisoblandi", meta: "42 xodim · oylik", time: "2 daq" },
+    { tone: "amber", Icon: FileText, title: "2 ta ariza kutilmoqda", meta: "Ta’til · Ruxsat", time: "5 daq" },
+  ];
+  return (
+    <aside className="lg-visual" aria-hidden="true">
+      <div className="lg-visual-inner">
+        <p className="lg-kicker lg-rise">Staffora</p>
+        <h2 className="lg-rise" style={{ "--d": "60ms" } as CSSProperties}>
+          <span>Butun jamoa —</span> <span>bir qarashda.</span>
+        </h2>
+        <div className="lg-board lg-rise" style={{ "--d": "140ms" } as CSSProperties}>
+          <div className="lg-board-head">
+            <b>Bugun</b>
+            <span>
+              <i /> Jonli
+            </span>
+          </div>
+          <div className="lg-kpis">
+            <div>
+              <small>Ishda</small>
+              <strong>33</strong>
+            </div>
+            <div>
+              <small>Kechikdi</small>
+              <strong>4</strong>
+            </div>
+            <div>
+              <small>Ta’tilda</small>
+              <strong>2</strong>
+            </div>
+          </div>
+          <div className="lg-meter">
+            <i />
+          </div>
+        </div>
+        <ul className="lg-notes">
+          {notes.map(({ tone, Icon, title, meta, time }, i) => (
+            <li key={title} className="lg-rise" style={{ "--d": `${240 + i * 90}ms` } as CSSProperties}>
+              <span className={`lg-note-ic ${tone}`}>
+                <Icon size={17} strokeWidth={2} />
+              </span>
+              <span className="lg-note-text">
+                <b>{title}</b>
+                <small>{meta}</small>
+              </span>
+              <em>{time}</em>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </aside>
   );
 }
 

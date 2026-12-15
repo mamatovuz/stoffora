@@ -333,6 +333,25 @@ const RU: Record<string, string> = {
   "📲 Telefon ekraniga Staffora yorlig‘ini qo‘shish": "📲 Добавить ярлык Staffora на экран телефона",
   "Telefon ekranida yorliq": "Ярлык на экране телефона",
   "Qo‘shilgan ✓": "Добавлен ✓",
+  // Kirish sahifasi va bosh sahifa sarlavhasi
+  "Hisobingizga kiring": "Войдите в аккаунт",
+  "Staffora boshqaruv paneli": "Панель управления Staffora",
+  "6 xonali kodni kiriting": "Введите 6-значный код",
+  "Tasdiqlash kodi": "Код подтверждения",
+  "Xush kelibsiz": "Добро пожаловать",
+  "Panel ochilmoqda": "Открываем панель",
+  "Butun jamoa —": "Вся команда —",
+  "bir qarashda.": "с одного взгляда.",
+  "Jonli": "Live",
+  "Dildora Ahmedova keldi": "Дильдора Ахмедова пришла",
+  "Ish haqi hisoblandi": "Зарплата рассчитана",
+  "42 xodim · oylik": "42 сотрудника · оклад",
+  "2 ta ariza kutilmoqda": "2 заявки ждут решения",
+  "Ta’til · Ruxsat": "Отпуск · Отгул",
+  "hozir": "сейчас",
+  "Xayrli tong": "Доброе утро",
+  "Xayrli kun": "Добрый день",
+  "Xayrli kech": "Добрый вечер",
 };
 
 

@@ -7,6 +7,7 @@ import { ToastProvider } from "./components/ui";
 import App from "./App";
 import "./styles.css";
 import "./design.css";
+import "./refresh.css";
 import { startTableLabels } from "./tableLabels";
 
 startTableLabels();
