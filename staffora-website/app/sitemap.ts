@@ -16,6 +16,7 @@ const pages: { path: string; priority: number; changeFrequency: "weekly" | "mont
   { path: "", priority: 1, changeFrequency: "weekly", images: [shot("dashboard"), shot("attendance"), shot("payroll"), shot("ai")] },
   { path: "/features", priority: 0.9, changeFrequency: "monthly", images: [shot("employees"), shot("calendar"), shot("reports"), shot("map")] },
   { path: "/pricing", priority: 0.9, changeFrequency: "weekly" },
+  { path: "/mcp", priority: 0.8, changeFrequency: "monthly" },
   { path: "/about", priority: 0.7, changeFrequency: "monthly" },
   { path: "/contact", priority: 0.7, changeFrequency: "monthly" },
   { path: "/support", priority: 0.6, changeFrequency: "monthly" },

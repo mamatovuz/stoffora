@@ -6,6 +6,7 @@ import { Camera, Send } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { navHref, type Lang } from "@/lib/content";
+import { mcpContent } from "@/lib/mcp-content";
 import { LanguageProvider, useLanguage } from "./language-provider";
 import { easeOut, useReducedMotionSafe } from "./motion";
 
@@ -109,11 +110,11 @@ export function Navbar() {
 }
 
 export function Footer() {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   const telegram = process.env.NEXT_PUBLIC_TELEGRAM_URL || "https://t.me/staffora_support";
   const instagram = process.env.NEXT_PUBLIC_INSTAGRAM_URL || "https://instagram.com/staffora.uz";
   const groups = [
-    { title: t.footer.product, links: [[t.footer.links[0], "/features"], [t.footer.links[1], "/pricing"], [t.login, appUrl]] },
+    { title: t.footer.product, links: [[t.footer.links[0], "/features"], [mcpContent[lang].nav, "/mcp"], [t.footer.links[1], "/pricing"], [t.login, appUrl]] },
     { title: t.footer.company, links: [[t.footer.links[2], "/about"], [t.footer.links[3], "/contact"]] },
     { title: t.footer.legal, links: [[t.footer.links[4], "/privacy"], [t.footer.links[5], "/terms"], [t.footer.links[6], "/support"]] },
   ];

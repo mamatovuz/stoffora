@@ -12,6 +12,7 @@ import { SectionHeading } from "./section-heading";
 import { Hero } from "./hero";
 import { ScrollStory } from "./story";
 import { AiHighlight, PayrollHighlight } from "./highlights";
+import { McpHighlight } from "./mcp";
 
 export { Hero } from "./hero";
 
@@ -425,6 +426,7 @@ export function MarketingPage() {
       <ScrollStory />
       <PayrollHighlight />
       <AiHighlight />
+      <McpHighlight />
       <HowItWorks />
       <Pricing />
       <About />
