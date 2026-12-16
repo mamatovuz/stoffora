@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, Coffee, Fingerprint, LoaderCircle, LogOut, MapPin, ScanFace } from "lucide-react";
-import { preloadFaceModels } from "../../components/FaceScanner";
+import { prefetchFaceModelFiles, preloadFaceModels } from "../../components/FaceScanner";
 import { prewarmCamera } from "./FaceCheck";
 import { errorText, post } from "../../api";
 import { dateLongUz, duration, tashkentClock, tashkentWeekday } from "@/lib/format";
@@ -46,7 +46,8 @@ export function MiniHome({
   const working = Boolean(a?.checkIn && !a.checkOut);
   const finished = Boolean(a?.checkOut);
   const day = todayPlanOf(data);
-  const clock = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tashkent" });
+  // Intl (toLocaleTimeString + timeZone) har chizishda yangi formatlagich yaratadi — telefonda sekin.
+  const clock = tashkentClock(now);
   const missingSetup = !data.branch || !data.schedule;
   const openBreak = a?.breaks?.find((b) => !b.end);
   // «Kechikishni ishlab yopish»: ketgandan keyin qo‘shimcha ish bilan yopilgan daqiqalar kechikish emas.
@@ -64,8 +65,10 @@ export function MiniHome({
             ? { text: day?.overridden ? "Dam olish (ko‘chirilgan)" : "Dam olish kuni", tone: "off" }
             : { text: "Hali kelmagansiz", tone: "idle" };
 
-  // Face ID modellari sahifa tinchlangach (bo‘sh vaqtda) yuklanadi — «Ishga keldim» bosilganda
-  // kutish bo‘lmaydi. Trafik tejash rejimi yoki 2G’da — faqat bosilganda.
+  // Face ID model FAYLLARI sahifa tinchlangach fonda yuklanadi (faqat tarmoq — hisoblash yo‘q).
+  // Modelni ishga tushirish va «isitish» bu yerda QILINMAYDI: u asosiy oqimni soniyalab band qilib,
+  // ilova ochilishi bilan ekranni qotirardi. Model «Ishga keldim»ga barmoq tekkanda ishga tushadi.
+  // Trafik tejash rejimi yoki 2G’da — faqat bosilganda.
   const needsFace = !finished && !missingSetup && !offline && !quick && Boolean(data.employee.faceEnrolledAt);
   useEffect(() => {
     if (!needsFace) return;
@@ -74,7 +77,7 @@ export function MiniHome({
     const idle = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
     let idleId = 0;
     const timer = window.setTimeout(() => {
-      const start = () => void preloadFaceModels().catch(() => undefined);
+      const start = () => prefetchFaceModelFiles();
       if (idle.requestIdleCallback) idleId = idle.requestIdleCallback(start, { timeout: 5000 });
       else start();
     }, 1500);

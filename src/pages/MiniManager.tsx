@@ -252,7 +252,7 @@ export function ManagerHome({ auth, onToast, onExpired, initialView }: { auth: M
         }
         seen.current = arrived;
       }
-      setUpdatedAt(new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tashkent" }));
+      setUpdatedAt(tashkentClock());
       setLeaves(l.filter((x) => x.status === "PENDING"));
       setSwaps(s.filter((x) => x.status === "PENDING_MANAGER"));
       if (canSwaps) void call<DayOffRow[]>("/dayoff-moves?status=PENDING").then(setDayoffs).catch(() => setDayoffs([]));

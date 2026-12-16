@@ -1,7 +1,7 @@
 import { File, Paths } from "expo-file-system";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, cachedSession, errorText, isNetworkError } from "./api";
+import { api, cachedSession, errorText, isNetworkError, isUnchanged } from "./api";
 
 /*
  * Oddiy so‘rov hook’i: xotira keshi (ekranlar orasida tez ochilish), ekran fokusida yangilash.
@@ -42,30 +42,50 @@ function hydrate() {
   }
 }
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * Har bir qiymatning JSON matni bir marta hisoblanadi (qiymat almashganda — yangisi). Avval har yozishda
+ * har bir yozuv ikki marta JSON qilinardi (o‘lchash + fayl) — 1–2 MB keshda Hermes’da JS oqimi sezilarli
+ * to‘xtardi (ro‘yxat aylantirilayotganda «qotish»).
+ */
+const jsonOf = new WeakMap<object, string>();
+const serialize = (entry: { at: number; value: unknown }) => {
+  let json = jsonOf.get(entry);
+  if (json === undefined) {
+    json = JSON.stringify(entry.value) ?? "null";
+    jsonOf.set(entry, json);
+  }
+  return json;
+};
 function persistSoon() {
   if (writeTimer) return;
   writeTimer = setTimeout(() => {
     writeTimer = null;
-    const owner = ownerKey();
-    if (!owner || hydratedFor !== owner) return;
-    try {
-      // Eng yangilari birinchi; hajm chegarasi ichida.
-      const entries: DiskFile["entries"] = [];
-      let total = 0;
-      for (const [key, entry] of [...cache.entries()].sort((a, b) => b[1].at - a[1].at)) {
-        if (entries.length >= MAX_ENTRIES) break;
-        const size = JSON.stringify(entry.value)?.length ?? 0;
-        if (size > MAX_ENTRY_CHARS || total + size > MAX_TOTAL_CHARS) continue;
-        total += size;
-        entries.push([key, entry]);
-      }
-      const file = diskFile();
-      if (!file.exists) file.create();
-      file.write(JSON.stringify({ v: DISK_VERSION, owner, entries } satisfies DiskFile));
-    } catch {
-      /* yozilmasa — kesh faqat xotirada qoladi */
+    // Animatsiya va bosishlar tugagach (JS bo‘sh paytda) yoziladi.
+    const idle = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (idle) idle(writeDisk, { timeout: 4_000 });
+    else writeDisk();
+  }, 2_000);
+}
+function writeDisk() {
+  const owner = ownerKey();
+  if (!owner || hydratedFor !== owner) return;
+  try {
+    // Eng yangilari birinchi; hajm chegarasi ichida. Fayl matni tayyor bo‘laklardan yig‘iladi (DiskFile formati).
+    const parts: string[] = [];
+    let total = 0;
+    for (const [key, entry] of [...cache.entries()].sort((a, b) => b[1].at - a[1].at)) {
+      if (parts.length >= MAX_ENTRIES) break;
+      const json = serialize(entry);
+      if (json.length > MAX_ENTRY_CHARS || total + json.length > MAX_TOTAL_CHARS) continue;
+      total += json.length;
+      parts.push(`[${JSON.stringify(key)},{"at":${entry.at},"value":${json}}]`);
     }
-  }, 1_500);
+    const file = diskFile();
+    if (!file.exists) file.create();
+    file.write(`{"v":${DISK_VERSION},"owner":${JSON.stringify(owner)},"entries":[${parts.join(",")}]}`);
+  } catch {
+    /* yozilmasa — kesh faqat xotirada qoladi */
+  }
 }
 /** Ixtiyoriy kalit bo‘yicha keshlash (useData’dan tashqari ekranlar uchun, masalan rahbar paneli). */
 export function readCached<T>(key: string): T | undefined {
@@ -144,6 +164,13 @@ export function useData<T>(path: string | null, options: { refetchOnFocus?: bool
       if (!path) return Promise.resolve();
       return shared(path)
         .then((value) => {
+          const hit = cache.get(path);
+          // Server «o‘zgarmadi» (304) dedi va ekranda shu ma’lumot bor — qayta chizish ham, diskka yozish ham yo‘q.
+          if (hit && isUnchanged(value)) {
+            hit.at = Date.now();
+            if (alive.current) setError("");
+            return;
+          }
           cache.set(path, { at: Date.now(), value });
           persistSoon();
           if (alive.current) {

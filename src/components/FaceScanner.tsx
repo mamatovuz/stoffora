@@ -12,6 +12,34 @@ const TICKS = 60;
 const ENROLL_COVERAGE = 0.6;
 
 let modelPromise: Promise<FaceApi> | null = null;
+const FACE_MODEL_FILES = [
+  "tiny_face_detector_model-weights_manifest.json",
+  "tiny_face_detector_model.bin",
+  "face_landmark_68_tiny_model-weights_manifest.json",
+  "face_landmark_68_tiny_model.bin",
+  "face_recognition_model-weights_manifest.json",
+  "face_recognition_model.bin",
+];
+/** Brauzerga kadr chizishga imkon beradi: og‘ir ish bitta uzun «qotish» emas, qisqa bo‘laklar bo‘ladi. */
+const yieldToUi = () => new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+
+let filesPrefetched = false;
+/**
+ * Faqat tarmoq: Face ID model fayllarini (~6 MB) fonda yuklab keshga (service worker) tushiradi.
+ * Modelni ishga tushirmaydi va hisoblamaydi — asosiy oqim band bo‘lmaydi, ekran qotmaydi.
+ * Bosh sahifa tinchlanganda chaqiriladi; model esa xodim «Ishga keldim»ga tekkandagina ishga tushadi.
+ */
+export function prefetchFaceModelFiles() {
+  if (filesPrefetched || modelPromise) return;
+  filesPrefetched = true;
+  for (const name of FACE_MODEL_FILES)
+    void fetch(`/face-models/${name}`, { priority: "low" } as RequestInit)
+      .then((response) => response.arrayBuffer())
+      .catch(() => {
+        filesPrefetched = false;
+      });
+}
+
 export function preloadFaceModels() {
   if (!modelPromise) {
     modelPromise = import("@vladmandic/face-api")
@@ -21,21 +49,24 @@ export function preloadFaceModels() {
           faceapi.nets.faceLandmark68TinyNet.loadFromUri("/face-models"),
           faceapi.nets.faceRecognitionNet.loadFromUri("/face-models"),
         ]);
-        // "Isitish": birinchi hisoblash WebGL shaderlarini tayyorlaydi — shu
-        // ishni oldindan qilsak, foydalanuvchi uchun skaner darhol ishlaydi.
+        // "Isitish": birinchi hisoblash WebGL shaderlarini tayyorlaydi — kamera ochilayotgan paytda qilinadi,
+        // shunda birinchi kadr tez tekshiriladi. O‘lchamlar haqiqiy tekshiruvdagi bilan bir xil (detektor 224,
+        // yuz nuqtalari, deskriptor), aks holda shaderlar keyin qaytadan tayyorlanadi. Har tarmoq alohida
+        // bosqichda — oralarida ekran yangilanadi (avval hammasi bitta bir necha soniyalik blok edi).
         try {
           const canvas = document.createElement("canvas");
-          canvas.width = 160;
-          canvas.height = 160;
+          canvas.width = 224;
+          canvas.height = 224;
           const context = canvas.getContext("2d");
           if (context) {
             context.fillStyle = "#888";
-            context.fillRect(0, 0, 160, 160);
+            context.fillRect(0, 0, 224, 224);
           }
-          await faceapi
-            .detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 160 }))
-            .withFaceLandmarks(true)
-            .withFaceDescriptor();
+          await yieldToUi();
+          await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 224 }));
+          await yieldToUi();
+          await faceapi.detectFaceLandmarksTiny(canvas);
+          await yieldToUi();
           await faceapi.computeFaceDescriptor(canvas);
         } catch {
           /* isitish ixtiyoriy */

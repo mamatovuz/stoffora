@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
+import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
-import { type ComponentProps, type ReactNode } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { ActivityIndicator, Animated, KeyboardAvoidingView, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { Text } from "@/components/T";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { elevation, ios, radius, squircle, typo, useTheme } from "@/lib/theme";
@@ -42,10 +43,20 @@ export function Screen({
   scroll?: boolean;
   padded?: boolean;
 }) {
-  const { c } = useTheme();
+  const { c, dark } = useTheme();
   const insets = useSafeAreaInsets();
+  /*
+   * iOS «Large Title»: sahifa aylantirilib katta sarlavha yuqoriga ketganda tepada ixcham (17pt) sarlavha
+   * shisha (blur) fonda paydo bo‘ladi. Shaffoflik native driver’da — JS oqimi band bo‘lmaydi, silliq.
+   */
+  const [scrollY] = useState(() => new Animated.Value(0));
+  const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true }), [scrollY]);
+  const [headHeight, setHeadHeight] = useState(0);
+  const barHeight = insets.top + 44;
+  const collapseAt = Math.max(1, headHeight - barHeight);
+  const barOpacity = scrollY.interpolate({ inputRange: [collapseAt - 6, collapseAt + 6], outputRange: [0, 1], extrapolate: "clamp" });
   const head = title ? (
-    <View style={[s.head, { paddingTop: insets.top + 10 }]}>
+    <View style={[s.head, { paddingTop: insets.top + 10 }]} onLayout={(e) => setHeadHeight(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}>
       <View style={{ flex: 1 }}>
         <Text style={[s.title, { color: c.ink }]} numberOfLines={1}>
           {title}
@@ -65,15 +76,31 @@ export function Screen({
       </View>
     );
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: c.bg }}
-      contentContainerStyle={[padded && s.pad, { paddingBottom: insets.bottom + TAB_BAR_SPACE + 12, gap: 12 }]}
-      contentInsetAdjustmentBehavior="never"
-      refreshControl={onRefresh ? <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} tintColor={c.muted} colors={[c.accent]} /> : undefined}
-    >
-      {head}
-      {children}
-    </ScrollView>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <Animated.ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={[padded && s.pad, { paddingBottom: insets.bottom + TAB_BAR_SPACE + 12, gap: 12 }]}
+        contentInsetAdjustmentBehavior="never"
+        scrollEventThrottle={16}
+        onScroll={title ? onScroll : undefined}
+        refreshControl={onRefresh ? <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} tintColor={c.muted} colors={[c.accent]} /> : undefined}
+      >
+        {head}
+        {children}
+      </Animated.ScrollView>
+      {title ? (
+        <Animated.View style={[s.bar, { height: barHeight, paddingTop: insets.top, opacity: barOpacity, borderBottomColor: c.line }]}>
+          {ios ? (
+            <BlurView tint={dark ? "systemChromeMaterialDark" : "systemChromeMaterialLight"} intensity={100} style={StyleSheet.absoluteFill} />
+          ) : (
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: c.bg }]} />
+          )}
+          <Text style={[s.barTitle, { color: c.ink }]} numberOfLines={1}>
+            {title}
+          </Text>
+        </Animated.View>
+      ) : null}
+    </View>
   );
 }
 
@@ -374,6 +401,9 @@ export function Segmented<T extends string>({ value, options, onChange, quiet }:
 export const s = StyleSheet.create({
   pad: { paddingHorizontal: 16 },
   head: { flexDirection: "row", alignItems: "flex-end", gap: 12, paddingBottom: 6 },
+  /* Aylantirilganda paydo bo‘ladigan ixcham sarlavha paneli (iOS navigation bar). */
+  bar: { position: "absolute", top: 0, left: 0, right: 0, alignItems: "center", justifyContent: "center", borderBottomWidth: StyleSheet.hairlineWidth, overflow: "hidden", pointerEvents: "none" },
+  barTitle: { fontSize: 17, fontWeight: "600", letterSpacing: -0.4, paddingHorizontal: 56 },
   /** iOS Large Title (34, qalin). */
   title: { fontSize: 34, fontWeight: "700", letterSpacing: ios ? 0.2 : -0.4 },
   subtitle: { fontSize: 15, marginTop: 2 },

@@ -130,6 +130,12 @@ const forgetEtags = () => {
   etagCache.clear();
   etagChars = 0;
 };
+/**
+ * Server «o‘zgarmadi» (304) degan javoblar. Ekran shu belgiga qarab holatni yangilamaydi —
+ * har daqiqalik fondagi yangilashda butun ro‘yxat qayta chizilmaydi (JS oqimi bo‘sh qoladi).
+ */
+const unchangedBodies = new WeakSet<object>();
+export const isUnchanged = (value: unknown) => typeof value === "object" && value !== null && unchangedBodies.has(value);
 
 /** Bitta urinish: so‘rov va tana o‘qilishi bitta vaqt chegarasi ichida; `cancel` — g‘olib chiqqanda boshqalarini to‘xtatish. */
 async function attempt(url: string, init: RequestInit, timeoutMs: number, cancel?: AbortSignal): Promise<RawResponse> {
@@ -259,7 +265,11 @@ export async function netRequest(url: string, init: NetInit = {}): Promise<NetRe
   const cached = etagCache.get(url);
   const headers = cached ? { ...((rest.headers as Record<string, string> | undefined) || {}), "if-none-match": cached.etag } : rest.headers;
   const result = await hedged(url, { ...rest, headers }, timeoutMs ?? GET_ATTEMPT_MS, hedge !== false);
-  if (result.status === 304 && cached) return { status: 200, ok: true, body: JSON.parse(cached.text) as unknown };
+  if (result.status === 304 && cached) {
+    const body = JSON.parse(cached.text) as unknown;
+    if (body && typeof body === "object") unchangedBodies.add(body);
+    return { status: 200, ok: true, body };
+  }
   if (result.ok && result.etag && result.text) rememberEtag(url, result.etag, result.text);
   return result;
 }

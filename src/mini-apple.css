@@ -28,7 +28,9 @@ html[data-mini-theme="light"] .mini {
   --m-radius: 22px;
   --m-radius-sm: 14px;
   color-scheme: light;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI", Roboto, sans-serif;
+  /* -apple-system iOS’da SF Pro’ni o‘zi tanlaydi (matn/sarlavha o‘lchamiga qarab); qisqa ro‘yxat —
+     har bir yangi shrift o‘lchamida yo‘q nomlarni qidirish bo‘lmaydi. */
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
   font-size: 16px;
   letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
@@ -78,7 +80,11 @@ html[data-mini-contrast="1"] .mini {
 
 /* ------------------------------------------------------------- sarlavhalar --- */
 /* Yuqori qator: kichik izoh + katta, qalin salom (iOS «Large Title» ruhida). */
-.mini .mini-top { padding: 14px 20px 6px; }
+/* To‘liq ekran rejimida Telegram tugmalari va soat ostida qolmasin — xavfsiz hudud qo‘shiladi
+   (avval bu qoida styles.css’dagi safe-area chekinishini bekor qilib qo‘yardi). */
+.mini .mini-top { padding: calc(14px + var(--m-safe-top, 0px)) 20px 6px; }
+/* Sarlavhasiz (salomsiz) tablar: katta sarlavha xavfsiz hududdan keyin, iOS’dagidek havo bilan. */
+.mini .mini-app.no-top { padding-top: calc(10px + var(--m-safe-top, 0px)); }
 .mini .mini-top small { font-size: 13px; letter-spacing: -0.005em; }
 .mini .mini-top b { font-size: 22px; font-weight: 700; letter-spacing: -0.022em; }
 .mini .mini-avatar { width: 40px; height: 40px; background: var(--m-tint); font-size: 15px; }
@@ -262,6 +268,11 @@ html[data-tg-platform="macos"] .mini .mini-nav {
 .mini .mini-chip { border-radius: 999px; font-weight: 500; }
 .mini .mini-badge { background: var(--m-danger); }
 .mini .mini-toast { border-radius: 16px; }
+
+/* Kattalashtirish (pinch / ikki marta bosish) yo‘q, aylantirish esa to‘liq brauzer ixtiyorida:
+   JS tinglovchisi emas, CSS — scroll asosiy oqimni kutmaydi (noZoom.ts). */
+html.mini-no-zoom,
+html.mini-no-zoom body { touch-action: pan-x pan-y; }
 
 /* Harakatni kamaytirish yoqilgan bo‘lsa — kichrayish effektlari ham yo‘q. */
 @media (prefers-reduced-motion: reduce) {

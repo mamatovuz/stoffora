@@ -644,9 +644,10 @@ export function MiniAppPage() {
     <div className="mini">
       {/* Rahbar bo‘limida xodim sarlavhasi yo‘q — to‘liq ekranda Telegram tugmalari ostida qolmaslik uchun
           xavfsiz hudud (safe area) chekinishi asosiy konteynerning o‘ziga beriladi. */}
-      <main className={`mini-app ${nav.tab === "manager" ? "no-top" : ""}`}>
-        {/* Rahbar bo‘limining o‘z sarlavhasi bor — xodim salomlashuvi takrorlanmasin. */}
-        {nav.tab !== "manager" && (
+      <main className={`mini-app ${nav.tab === "home" ? "" : "no-top"}`}>
+        {/* iOS’dagi kabi har bir tabda bitta katta sarlavha: salomlashuv faqat Bosh sahifada,
+            qolgan tablar (Taqvim, Bo‘limlar, Profil, Rahbar) o‘z sarlavhasi bilan boshlanadi. */}
+        {nav.tab === "home" && (
           <header className="mini-top">
           <PhotoAvatar employee={home.employee} />
           <div>

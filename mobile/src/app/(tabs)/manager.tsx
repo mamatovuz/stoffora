@@ -12,7 +12,7 @@ import { DeskView } from "@/components/DeskView";
 import { BranchChips, Briefing, LiveFeed, TrendsList, type BriefTarget, type TrendRow } from "@/components/ManagerExtras";
 import { AdminBack, AdminMenu, AdminScreen, ADMIN_ITEMS, adminItemsFor, type AdminKey } from "@/components/AdminViews";
 import { Badge, Button, Card, Empty, ErrorBox, Group, GroupTitle, Hint, Icon, Loading, Screen, Segmented, Sheet, haptic, type IconName } from "@/components/ui";
-import { ApiError, errorText, isNetworkError } from "@/lib/api";
+import { ApiError, errorText, isNetworkError, isUnchanged } from "@/lib/api";
 import { dateUz, dayTitle, duration, tashkentClock, tashkentIsoDate, timeAgo } from "@/lib/format";
 import { can, managerAuth, mcall, type ManagerAuth } from "@/lib/manager";
 import { typo, useTheme } from "@/lib/theme";
@@ -159,17 +159,20 @@ export default function Manager() {
 
   /** `background === true` — fokus va har daqiqalik yangilash (foydalanuvchi bosmagan). */
   const load = useCallback(async (background?: boolean) => {
-    setLoading(true);
+    // Fondagi yangilash (fokus, har daqiqa) ekranda ma’lumot bo‘lsa spinner ko‘rsatmaydi: avval har daqiqada
+    // tepada yangilash belgisi chiqib, ro‘yxat sakrab turardi.
+    if (background !== true || !(fresh.current || snap)) setLoading(true);
     try {
       const a = await managerAuth();
-      setAuth(a);
+      // Bir xil sessiya — eski obyekt qoladi (har daqiqada butun panel qayta chizilmasin).
+      setAuth((prev) => (prev && prev.token === a.token && prev.user === a.user && prev.company === a.company ? prev : a));
       const role = a.user.role;
       const canAtt = can(role, "attendance.view");
       const month = tashkentIsoDate().slice(0, 7);
       const safe = <T,>(p: Promise<T>, fallback: T) => p.catch((e) => (e instanceof ApiError && e.status === 403 ? fallback : Promise.reject(e)));
       const dayRequest = canAtt ? safe(mcall<Day>(`/attendance/day?date=${tashkentIsoDate()}`), null) : Promise.resolve(null);
       // Davomat kelishi bilan ko‘rsatiladi — Inbox va filiallarni kutmaydi (sekin tarmoqda ekran tezroq ochiladi).
-      void dayRequest.then((d) => d && setDay(d), () => undefined);
+      void dayRequest.then((d) => d && !isUnchanged(d) && setDay(d), () => undefined);
       // Yagona Inbox: barcha tasdiqlashlar (rol va filial chegarasi serverda).
       const [d, inbox, n, b] = await Promise.all([
         dayRequest,
@@ -199,13 +202,16 @@ export default function Manager() {
           .then((r) => setOvertimeOff(Boolean(r.disabled)))
           .catch(() => undefined);
       }
-      setDay(d);
-      setPending(list);
-      setNotices(n);
-      setBranches(b);
+      // Fondagi har daqiqalik yangilash: server «o‘zgarmadi» (304) degan qism qayta chizilmaydi —
+      // katta ro‘yxat har daqiqada qayta render bo‘lib, ekran qotib turmasin.
+      if (!isUnchanged(d)) setDay(d);
+      if (!isUnchanged(inbox)) setPending(list);
+      if (!isUnchanged(n)) setNotices(n);
+      if (!isUnchanged(b)) setBranches(b);
       setError("");
       fresh.current = true;
-      setUpdatedAt(new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tashkent" }));
+      // Vaqt yorlig‘i ma’lumot o‘zgarganda (yoki qo‘lda yangilanganda) yangilanadi — bo‘sh qayta chizish yo‘q.
+      if (background !== true || ![d, inbox, n, b].every(isUnchanged)) setUpdatedAt(tashkentClock());
       // Sekin o‘zgaradigan qo‘shimchalar (hujjatlar, oylik analitika, trendlar) — har daqiqada emas:
       // fondagi yangilashda 10 daqiqada bir marta; foydalanuvchi o‘zi yangilasa — darhol.
       if (background !== true || Date.now() - extrasAt.current > 10 * 60_000) {
