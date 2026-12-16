@@ -57,6 +57,11 @@ const nameOf = (e?: Pick<Employee, "firstName" | "lastName">) => (e ? `${e.first
 const employeeSessionOf = (req: Request) => (req as unknown as { employeeSession?: EmployeeSession }).employeeSession!;
 
 const REFRESH_TTL_MS = 30 * 86_400_000;
+/**
+ * Oldingi refresh token (javobi yo‘lda yo‘qolgan) qancha vaqt qabul qilinadi. Dam olish kunlarini qamraydi:
+ * juma kechqurun javob yo‘qolsa, dushanba ertalab ilova ochilganda ham foydalanuvchi chiqib ketmaydi.
+ */
+const REFRESH_REUSE_GRACE_MS = Number(process.env.MOBILE_REFRESH_REUSE_GRACE_HOURS || 96) * 3_600_000;
 /** PIN tiklash kodlari (qurilma bo‘yicha, faqat xesh) — qisqa muddatli, xotirada. */
 const pinCodes = new Map<string, { hash: string; expiresAt: number; attempts: number }>();
 export const MINI_CODE_TTL_MS = 15 * 60_000;
@@ -371,7 +376,21 @@ export const activationLink = (code: string) => `staffora://activate?code=${enco
 export function createMobilePublicRouter() {
   const router = Router();
   const strict = rateLimit({ windowMs: 60_000, limit: Number(process.env.MOBILE_ACTIVATION_RATE_LIMIT) || 10, standardHeaders: true, legacyHeaders: false, message: { message: "Juda ko‘p urinish. Bir daqiqadan keyin qayta urinib ko‘ring." } });
-  const normal = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+  const tooMany = { message: "Juda ko‘p urinish. Bir daqiqadan keyin qayta urinib ko‘ring." };
+  const normal = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, message: tooMany });
+  /*
+   * Token yangilash (challenge + refresh) har 15 daqiqada har telefondan keladi. Ertalab ofisdagi
+   * yuzlab xodim bitta Wi‑Fi IP’sidan bir vaqtda ochadi — IP bo‘yicha 60/daqiqa ularni bir-biriga
+   * bog‘lab bloklardi (ilova «server javob bermadi» deb qolardi). Endi har sessiya/qurilma o‘z
+   * chegarasiga ega; IP qalqoni esa faqat soxta ID’lar bilan bosimga qarshi (keng).
+   */
+  const sessionKey = (req: Request) => {
+    const body = (req.body || {}) as { sessionId?: unknown; deviceId?: unknown };
+    const id = typeof body.sessionId === "string" ? body.sessionId : typeof body.deviceId === "string" ? body.deviceId : "";
+    return id && id.length <= 64 ? `msess:${id}` : `ip:${req.ip}`;
+  };
+  const perSession = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: sessionKey, message: tooMany });
+  const ipShield = rateLimit({ windowMs: 60_000, limit: Number(process.env.MOBILE_REFRESH_IP_LIMIT) || 600, standardHeaders: true, legacyHeaders: false, message: tooMany });
   // Login: bitta IP’dan (ofis Wi‑Fi) bir nechta xodim kirishi mumkin — chegara kengroq; parol tanlashga qarshi — login qulfi.
   const loginLimit = rateLimit({
     windowMs: 60_000,
@@ -637,7 +656,8 @@ export function createMobilePublicRouter() {
   /** Sessiyani yangilash uchun challenge (ro‘yxatdagi qurilma). */
   router.post(
     "/mobile/auth/challenge",
-    normal,
+    ipShield,
+    perSession,
     route(async (req, res) => {
       const { deviceId } = z.object({ deviceId: z.string().uuid() }).parse(req.body);
       const db = await readDb();
@@ -650,7 +670,8 @@ export function createMobilePublicRouter() {
   /** Refresh: eski refresh token + qurilma imzosi → yangi juftlik (rotatsiya; qayta ishlatish — sessiya yopiladi). */
   router.post(
     "/mobile/auth/refresh",
-    normal,
+    ipShield,
+    perSession,
     route(async (req, res) => {
       const input = z.object({ sessionId: z.string().uuid(), refreshToken: z.string().min(20).max(120), nonce: z.string().min(10).max(80), signature: z.string().min(40).max(200) }).parse(req.body);
       const out = unwrap(await updateDb((db) => {
@@ -662,13 +683,21 @@ export function createMobilePublicRouter() {
         if (session.revokedAt || device.status !== "ACTIVE") throw httpError("Bu qurilma endi ishonchli emas.", 401, "DEVICE_REVOKED");
         const hash = sha256(input.refreshToken);
         if (session.prevRefreshHash === hash) {
-          // Oldingi (almashtirilgan) token qayta keldi — o‘g‘irlangan bo‘lishi mumkin: sessiya yopiladi.
-          session.revokedAt = new Date().toISOString();
-          session.revokeReason = "Refresh token qayta ishlatildi";
-          securityLog(db, session.companyId, "Tizim", "Refresh token qayta ishlatildi — sessiya yopildi", session.employeeId, { deviceId: device.id });
-          return fail("Sessiya xavfsizlik uchun yopildi. Qayta kiring.", 401, "SESSION_REUSED");
-        }
-        if (session.refreshHash !== hash) throw httpError("Sessiya yaroqsiz.", 401, "SESSION_INVALID");
+          /*
+           * Oldingi (almashtirilgan) token qayta keldi. Ko‘pincha bu — sekin tarmoq: server yangi juftlikni
+           * berdi, lekin javob telefonga yetmadi va telefon eski token bilan qayta urindi. Qurilma imzosi
+           * yuqorida tekshirildi (shaxsiy kalit faqat shu telefonda) — shuning uchun almashtirishdan keyin
+           * qisqa muddat ichida sessiya yopilmaydi, yangi juftlik beriladi. Muddat o‘tgan bo‘lsa — o‘g‘irlik
+           * ehtimoli: sessiya yopiladi.
+           */
+          const rotatedAt = Date.parse(session.lastUsedAt || "") || 0;
+          if (Date.now() - rotatedAt > REFRESH_REUSE_GRACE_MS) {
+            session.revokedAt = new Date().toISOString();
+            session.revokeReason = "Refresh token qayta ishlatildi";
+            securityLog(db, session.companyId, "Tizim", "Refresh token qayta ishlatildi — sessiya yopildi", session.employeeId, { deviceId: device.id });
+            return fail("Sessiya xavfsizlik uchun yopildi. Qayta kiring.", 401, "SESSION_REUSED");
+          }
+        } else if (session.refreshHash !== hash) throw httpError("Sessiya yaroqsiz.", 401, "SESSION_INVALID");
         if (session.expiresAt < new Date().toISOString()) throw httpError("Sessiya muddati tugagan. Qayta kiring.", 401, "SESSION_EXPIRED");
         const rotate = () => {
           const refreshToken = newSecret(32);

@@ -59,44 +59,209 @@ export const errorText = (error: unknown, fallback = "Xatolik yuz berdi") =>
 export const isNetworkError = (error: unknown) => error instanceof ApiError && error.code === "NETWORK";
 
 /*
- * Tarmoq: mobil internetda ulanish tez-tez bir zumga uziladi (ilova fondan qaytganda eski ulanish
- * yopilgan, Wi-Fi ↔ mobil almashganda). Bunday tez yiqiladigan xatoda xavfsiz (GET) so‘rov biroz kutib
- * qayta yuboriladi. Vaqt tugashi (server sekin) qayta urinilmaydi — foydalanuvchi uzoq kutib qolmasin.
- * POST/PUT takrorlanmaydi (ikki marta yozilmasin), faqat `retry: true` berilsa (masalan, challenge).
+ * Tarmoq. O‘zbekistondan server yo‘li (Cloudflare orqali) vaqti-vaqti bilan «qotadi»: ulanish yoki
+ * TLS bir necha soniya osilib qoladi, ba’zan sarlavha kelib, tana yo‘lda to‘xtaydi (o‘lchov: ~15% so‘rov).
+ * Ilgari bitta urinish 20 s kutardi va keyin qizil «Internet aloqasi yo‘q» chiqardi.
+ *
+ * Endi:
+ *  • har urinishning o‘z vaqt chegarasi bor va u javob TANASINI ham qamraydi;
+ *  • o‘qish (GET) so‘rovida 2.5 s ichida javob bo‘lmasa — parallel ikkinchi urinish (hedging, yangi
+ *    ulanish); qaysi biri birinchi kelsa, o‘sha olinadi, qolgani bekor qilinadi. Qotgan ulanish
+ *    foydalanuvchini endi 20 s emas, ~3 s kuttiradi;
+ *  • tez yiqiladigan xato (ulanib bo‘lmadi) va 502/503/504 (deploy) — qisqa kutib qayta urinish;
+ *  • POST/PUT takrorlanmaydi (ikki marta yozilmasin), faqat `retry: true` berilsa (challenge) va
+ *    faqat ulanish xatosida — vaqt tugashida emas (server bajargan bo‘lishi mumkin).
  */
-const RETRY_DELAYS = [600, 1_600];
+const RETRY_DELAYS = [400, 1_200];
 /** Proksi / server qayta ishga tushayotganda (deploy) keladigan qisqa muddatli javoblar. */
 const TRANSIENT_STATUS = new Set([502, 503, 504]);
+/** O‘qish so‘rovida bitta urinish (ulanish + sarlavha + tana) uchun chegara. */
+const GET_ATTEMPT_MS = 10_000;
+/** Shuncha vaqt javob bo‘lmasa — parallel zaxira urinish. */
+const HEDGE_MS = 2_500;
+const MAX_GET_ATTEMPTS = 3;
+/** O‘qish so‘rovining umumiy chegarasi (barcha urinishlar). */
+const GET_DEADLINE_MS = 22_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export type NetInit = RequestInit & { timeoutMs?: number; retry?: boolean };
-/**
- * fetch + vaqt chegarasi + qayta urinish. Tarmoq xatosida ApiError(NETWORK) — matni sababga qarab:
- * vaqt tugadi («server javob bermadi») yoki ulanib bo‘lmadi («internet yo‘q»).
+const TIMEOUT_TEXT = "Server javob bermadi — internet sekin bo‘lishi mumkin. Qayta urinib ko‘ring.";
+const OFFLINE_TEXT = "Internet aloqasi yo‘q. Ulanishni tekshirib, qayta urinib ko‘ring.";
+const networkError = (timeout: boolean) => new ApiError(timeout ? TIMEOUT_TEXT : OFFLINE_TEXT, 0, "NETWORK", timeout ? { timeout: true } : undefined);
+
+export type NetInit = RequestInit & { timeoutMs?: number; retry?: boolean; hedge?: boolean };
+/** Javob: holat kodi va JSON tanasi (bo‘sh yoki JSON bo‘lmasa — {}). */
+export type NetResponse = { status: number; ok: boolean; body: unknown };
+
+class AttemptError extends Error {
+  constructor(public timeout: boolean) {
+    super(timeout ? "timeout" : "network");
+  }
+}
+
+type RawResponse = NetResponse & { text: string; etag: string | null };
+
+/*
+ * ETag keshi: server (Express) har JSON javobga ETag beradi. Keyingi so‘rovda «If-None-Match» yuboriladi —
+ * ma’lumot o‘zgarmagan bo‘lsa server bo‘sh 304 qaytaradi. Har daqiqalik yangilashlar (rahbar paneli,
+ * davomat ro‘yxati — katta kompaniyada 1+ MB) sekin tarmoqda yo‘lda qotib qolmaydi va trafik tejaladi.
+ * Matn saqlanadi (obyekt emas): har safar yangi nusxa, ekran uni o‘zgartirsa ham kesh buzilmaydi.
  */
-export async function netFetch(url: string, init: NetInit = {}): Promise<Response> {
-  const { timeoutMs = 20_000, retry, ...rest } = init;
-  const method = (rest.method || "GET").toUpperCase();
-  const retries = (retry ?? (method === "GET" || method === "HEAD")) ? RETRY_DELAYS : [];
-  for (let attempt = 0; ; attempt += 1) {
-    const signal = AbortSignal.timeout(timeoutMs);
-    let response: Response;
+const etagCache = new Map<string, { etag: string; text: string }>();
+let etagChars = 0;
+const ETAG_MAX_TOTAL = 6_000_000;
+const ETAG_MAX_ENTRY = 2_500_000;
+function rememberEtag(url: string, etag: string, text: string) {
+  const old = etagCache.get(url);
+  if (old) {
+    etagChars -= old.text.length;
+    etagCache.delete(url);
+  }
+  if (text.length > ETAG_MAX_ENTRY) return;
+  etagCache.set(url, { etag, text });
+  etagChars += text.length;
+  // Eng eskisi (Map tartibi — qo‘shilish tartibi) chiqariladi.
+  for (const [key, entry] of etagCache) {
+    if (etagChars <= ETAG_MAX_TOTAL) break;
+    etagChars -= entry.text.length;
+    etagCache.delete(key);
+  }
+}
+const forgetEtags = () => {
+  etagCache.clear();
+  etagChars = 0;
+};
+
+/** Bitta urinish: so‘rov va tana o‘qilishi bitta vaqt chegarasi ichida; `cancel` — g‘olib chiqqanda boshqalarini to‘xtatish. */
+async function attempt(url: string, init: RequestInit, timeoutMs: number, cancel?: AbortSignal): Promise<RawResponse> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const onCancel = () => controller.abort();
+  cancel?.addEventListener("abort", onCancel);
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    const text = await response.text();
+    let body: unknown = {};
+    if (text) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = {};
+      }
+    }
+    return { status: response.status, ok: response.ok, body, text, etag: response.headers.get("etag") };
+  } catch {
+    throw new AttemptError(timedOut);
+  } finally {
+    clearTimeout(timer);
+    cancel?.removeEventListener("abort", onCancel);
+  }
+}
+
+/** POST/PUT/PATCH/DELETE: bitta urinish; `retry` bo‘lsa — faqat ulanish xatosida qayta. */
+async function sequential(url: string, init: RequestInit, timeoutMs: number, retry: boolean): Promise<NetResponse> {
+  const retries = retry ? RETRY_DELAYS : [];
+  for (let index = 0; ; index += 1) {
     try {
-      response = await fetch(url, { ...rest, signal });
-    } catch {
-      if (signal.aborted) throw new ApiError("Server javob bermadi — internet sekin bo‘lishi mumkin. Qayta urinib ko‘ring.", 0, "NETWORK", { timeout: true });
-      if (attempt < retries.length) {
-        await sleep(retries[attempt]);
+      const result = await attempt(url, init, timeoutMs);
+      if (TRANSIENT_STATUS.has(result.status) && index < retries.length) {
+        await sleep(retries[index]);
         continue;
       }
-      throw new ApiError("Internet aloqasi yo‘q. Ulanishni tekshirib, qayta urinib ko‘ring.", 0, "NETWORK");
+      return result;
+    } catch (error) {
+      const timeout = error instanceof AttemptError && error.timeout;
+      if (!timeout && index < retries.length) {
+        await sleep(retries[index]);
+        continue;
+      }
+      throw networkError(timeout);
     }
-    if (TRANSIENT_STATUS.has(response.status) && attempt < retries.length) {
-      await sleep(retries[attempt]);
-      continue;
-    }
-    return response;
   }
+}
+
+/** GET: hedging + qayta urinish. Birinchi muvaffaqiyatli (yoki yakuniy) javob olinadi. */
+function hedged(url: string, init: RequestInit, attemptMs: number, useHedge: boolean): Promise<RawResponse> {
+  return new Promise<RawResponse>((resolve, reject) => {
+    const cancel = new AbortController();
+    const started = Date.now();
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    let launched = 0;
+    let running = 0;
+    let done = false;
+    let sawTimeout = false;
+    let transient: RawResponse | undefined;
+    const later = (fn: () => void, ms: number) => {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        fn();
+      }, ms);
+      timers.add(timer);
+    };
+    const finish = (settle: () => void) => {
+      if (done) return;
+      done = true;
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+      cancel.abort();
+      settle();
+    };
+    // Hammasi yiqildi: oxirgi 502/503 javobi bo‘lsa — u (server matni chiqadi), aks holda tarmoq xatosi.
+    const giveUp = () => finish(() => (transient ? resolve(transient) : reject(networkError(sawTimeout))));
+    const retryDelay = () => RETRY_DELAYS[Math.min(launched - 1, RETRY_DELAYS.length - 1)];
+    const launch = () => {
+      if (done || launched >= MAX_GET_ATTEMPTS) return;
+      const remaining = GET_DEADLINE_MS - (Date.now() - started);
+      if (remaining < 1_500) {
+        if (!running) giveUp();
+        return;
+      }
+      launched += 1;
+      running += 1;
+      attempt(url, init, Math.min(attemptMs, remaining), cancel.signal).then(
+        (result) => {
+          running -= 1;
+          if (done) return;
+          if (TRANSIENT_STATUS.has(result.status) && launched < MAX_GET_ATTEMPTS) {
+            transient = result;
+            if (!running) later(launch, retryDelay());
+            return;
+          }
+          finish(() => resolve(result));
+        },
+        (error: unknown) => {
+          running -= 1;
+          if (done) return;
+          if (error instanceof AttemptError && error.timeout) sawTimeout = true;
+          if (running) return; // boshqa urinish hali yo‘lda
+          if (launched < MAX_GET_ATTEMPTS) later(launch, sawTimeout ? 0 : retryDelay());
+          else giveUp();
+        },
+      );
+    };
+    launch();
+    if (useHedge) later(launch, HEDGE_MS);
+  });
+}
+
+/**
+ * Tarmoq so‘rovi: vaqt chegarasi, qayta urinish va (GET’da) hedging. Tarmoq xatosida ApiError(NETWORK) —
+ * matni sababga qarab: vaqt tugadi («server javob bermadi») yoki ulanib bo‘lmadi («internet yo‘q»).
+ * `timeoutMs` — GET’da bitta urinish chegarasi, boshqalarida butun so‘rov chegarasi.
+ */
+export async function netRequest(url: string, init: NetInit = {}): Promise<NetResponse> {
+  const { timeoutMs, retry, hedge, signal: _signal, ...rest } = init;
+  const method = (rest.method || "GET").toUpperCase();
+  if (method !== "GET") return sequential(url, rest, timeoutMs ?? 20_000, Boolean(retry));
+  const cached = etagCache.get(url);
+  const headers = cached ? { ...((rest.headers as Record<string, string> | undefined) || {}), "if-none-match": cached.etag } : rest.headers;
+  const result = await hedged(url, { ...rest, headers }, timeoutMs ?? GET_ATTEMPT_MS, hedge !== false);
+  if (result.status === 304 && cached) return { status: 200, ok: true, body: JSON.parse(cached.text) as unknown };
+  if (result.ok && result.etag && result.text) rememberEtag(url, result.etag, result.text);
+  return result;
 }
 
 let access: { token: string; expiresAt: number } | null = null;
@@ -114,7 +279,7 @@ export const onSignedOut = (fn: (reason: string) => void) => {
 async function raw<T>(path: string, init: NetInit & { token?: string } = {}): Promise<T> {
   if (!API_URL) throw new ApiError("Server manzili sozlanmagan (EXPO_PUBLIC_API_URL).", 0, "NO_API_URL");
   const { token, ...rest } = init;
-  const response = await netFetch(API_URL + path, {
+  const response = await netRequest(API_URL + path, {
     ...rest,
     headers: {
       accept: "application/json",
@@ -123,9 +288,11 @@ async function raw<T>(path: string, init: NetInit & { token?: string } = {}): Pr
       ...(init.headers || {}),
     },
   });
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!response.ok) throw new ApiError(String(body.message || statusText(response.status)), response.status, body.code as string | undefined, body);
-  return body as T;
+  if (!response.ok) {
+    const body = (response.body && typeof response.body === "object" ? response.body : {}) as Record<string, unknown>;
+    throw new ApiError(String(body.message || statusText(response.status)), response.status, body.code as string | undefined, body);
+  }
+  return response.body as T;
 }
 /** Server matn yubormagan xato (masalan, proksi 502) — tushunarli o‘zbekcha matn. */
 export const statusText = (status: number) => (status >= 500 ? "Server vaqtincha javob bermayapti. Birozdan keyin qayta urinib ko‘ring." : `Xatolik (${status})`);
@@ -181,6 +348,7 @@ export async function clearSession(reason = "logout") {
   access = null;
   current = null;
   refreshing = null;
+  forgetEtags();
   await Promise.all([secureDelete(KEYS.session), secureDelete(KEYS.access)]);
   for (const fn of listeners) fn(reason);
 }
@@ -224,11 +392,16 @@ function restoreAccess() {
 export async function accessToken(fresh = false) {
   await restoreAccess();
   if (fresh && !refreshing) access = null;
-  if (access && access.expiresAt > Date.now()) return access.token;
-  refreshing ||= refresh().finally(() => {
-    refreshing = null;
-  });
-  return refreshing;
+  const start = () =>
+    (refreshing ||= refresh().finally(() => {
+      refreshing = null;
+    }));
+  if (access && access.expiresAt > Date.now()) {
+    // Tugashiga oz qolgan — fonda yangilanadi; joriy so‘rov kutmaydi (sekin tarmoqda refresh 2 ta so‘rov).
+    if (access.expiresAt - Date.now() < 3 * 60_000) start().catch(() => undefined);
+    return access.token;
+  }
+  return start();
 }
 
 /** Xodim API (o‘sha /mini/* va /mobile/* yo‘llari). 401 bo‘lsa bir marta yangilab qayta urinadi. */

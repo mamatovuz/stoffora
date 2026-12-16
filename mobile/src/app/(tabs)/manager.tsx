@@ -154,6 +154,8 @@ export default function Manager() {
     writeCached(SNAPSHOT_KEY, { auth: shown, date: tashkentIsoDate(), day, pending: allPending, notices, branches, analytics, trends, expiring, updatedAt } satisfies Snapshot);
   }, [auth, day, allPending, notices, branches, analytics, trends, expiring, updatedAt]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** Qo‘shimchalar (analitika, trendlar, hujjatlar) oxirgi marta qachon so‘ralgan. */
+  const extrasAt = useRef(0);
 
   /** `background === true` — fokus va har daqiqalik yangilash (foydalanuvchi bosmagan). */
   const load = useCallback(async (background?: boolean) => {
@@ -165,9 +167,12 @@ export default function Manager() {
       const canAtt = can(role, "attendance.view");
       const month = tashkentIsoDate().slice(0, 7);
       const safe = <T,>(p: Promise<T>, fallback: T) => p.catch((e) => (e instanceof ApiError && e.status === 403 ? fallback : Promise.reject(e)));
+      const dayRequest = canAtt ? safe(mcall<Day>(`/attendance/day?date=${tashkentIsoDate()}`), null) : Promise.resolve(null);
+      // Davomat kelishi bilan ko‘rsatiladi — Inbox va filiallarni kutmaydi (sekin tarmoqda ekran tezroq ochiladi).
+      void dayRequest.then((d) => d && setDay(d), () => undefined);
       // Yagona Inbox: barcha tasdiqlashlar (rol va filial chegarasi serverda).
       const [d, inbox, n, b] = await Promise.all([
-        canAtt ? safe(mcall<Day>(`/attendance/day?date=${tashkentIsoDate()}`), null) : null,
+        dayRequest,
         mcall<InboxItem[]>("/workspace/inbox").catch(() => [] as InboxItem[]),
         canAtt ? mcall<LateNotice[]>("/late-notices").catch(() => []) : [],
         canAtt ? mcall<Branch[]>("/branches").catch(() => []) : [],
@@ -201,9 +206,14 @@ export default function Manager() {
       setError("");
       fresh.current = true;
       setUpdatedAt(new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tashkent" }));
-      if (can(role, "employees.view") || can(role, "attendance.view")) void mcall<typeof expiring>("/documents/expiring").then(setExpiring).catch(() => setExpiring([]));
-      if (can(role, "dashboard.view")) void mcall<Analytics>(`/analytics?month=${month}`).then(setAnalytics).catch(() => undefined);
-      if (canAtt) void mcall<TrendRow[]>("/trends").then(setTrends).catch(() => setTrends([]));
+      // Sekin o‘zgaradigan qo‘shimchalar (hujjatlar, oylik analitika, trendlar) — har daqiqada emas:
+      // fondagi yangilashda 10 daqiqada bir marta; foydalanuvchi o‘zi yangilasa — darhol.
+      if (background !== true || Date.now() - extrasAt.current > 10 * 60_000) {
+        extrasAt.current = Date.now();
+        if (can(role, "employees.view") || can(role, "attendance.view")) void mcall<typeof expiring>("/documents/expiring").then(setExpiring).catch(() => setExpiring([]));
+        if (can(role, "dashboard.view")) void mcall<Analytics>(`/analytics?month=${month}`).then(setAnalytics).catch(() => undefined);
+        if (canAtt) void mcall<TrendRow[]>("/trends").then(setTrends).catch(() => setTrends([]));
+      }
     } catch (e) {
       // Fondagi yangilashda internet bir zum uzilsa — ekrandagi (oxirgi) ma’lumot qoladi, xato chiqmaydi;
       // keyingi daqiqada yana uriniladi. Foydalanuvchi o‘zi yangilasa — xato ko‘rsatiladi.

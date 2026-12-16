@@ -604,13 +604,20 @@ async function persist(db: Database) {
 
   // Davomat: yangi yoki o‘zgargan (updatedAt) qatorlar va o‘chirilganlar
   const attendanceUpserts: Attendance[] = [];
-  const currentAttendance = new Set<string>();
+  let knownAttendance = 0;
   for (const record of db.attendance) {
-    currentAttendance.add(record.id);
-    if (persistedAttendance.get(record.id) !== record.updatedAt) attendanceUpserts.push(record);
+    const saved = persistedAttendance.get(record.id);
+    if (saved !== undefined) knownAttendance += 1;
+    if (saved !== record.updatedAt) attendanceUpserts.push(record);
   }
   const attendanceDeletes: string[] = [];
-  for (const id of persistedAttendance.keys()) if (!currentAttendance.has(id)) attendanceDeletes.push(id);
+  // Saqlanganlarning hammasi xotirada bo‘lsa — o‘chirilgan qator yo‘q. Aks holda (kam) to‘liq solishtiriladi:
+  // ilgari har yozuvda 100 000+ ID’li to‘plam qurilardi (har «keldi»da ~50 ms va katta GC bosimi).
+  if (knownAttendance !== persistedAttendance.size) {
+    const currentAttendance = new Set<string>();
+    for (const record of db.attendance) currentAttendance.add(record.id);
+    for (const id of persistedAttendance.keys()) if (!currentAttendance.has(id)) attendanceDeletes.push(id);
+  }
 
   const auditInserts = db.auditLogs.filter((log) => !persistedAudit.has(log.id));
 
@@ -883,22 +890,13 @@ export type DataIndexes = {
   attendanceByEmployee: Map<string, Attendance[]>;
   approvedLeaveByEmployee: Map<string, LeaveRequest[]>;
 };
-let cachedIndexes: { version: number; value: DataIndexes } | undefined;
+/** Indekslangan davomat qatori: qaysi kalit ostida turgani va oxirgi ko‘rilgan avlod. */
+type IndexEntry = { employeeId: string; date: string; seen: number };
+type IndexState = { db: Database; version: number; gen: number; value: DataIndexes; entries: Map<Attendance, IndexEntry> };
+let indexState: IndexState | undefined;
+const attendanceKey = (record: { employeeId: string; date: string }) => `${record.employeeId}|${record.date}`;
 
-/**
- * Tez qidirish uchun indekslar (xodim+sana → davomat va h.k.). Ma’lumot
- * o‘zgarganda qayta quriladi. Faqat o‘qish (GET) yo‘llarida ishlating.
- */
-export function dataIndexes(db: Database): DataIndexes {
-  if (cachedIndexes && cachedIndexes.version === version) return cachedIndexes.value;
-  const attendanceByKey = new Map<string, Attendance>();
-  const attendanceByEmployee = new Map<string, Attendance[]>();
-  for (const record of db.attendance) {
-    attendanceByKey.set(`${record.employeeId}|${record.date}`, record);
-    const list = attendanceByEmployee.get(record.employeeId);
-    if (list) list.push(record);
-    else attendanceByEmployee.set(record.employeeId, [record]);
-  }
+function approvedLeaves(db: Database) {
   const approvedLeaveByEmployee = new Map<string, LeaveRequest[]>();
   for (const leave of db.leaveRequests) {
     if (leave.status !== "APPROVED") continue;
@@ -906,9 +904,102 @@ export function dataIndexes(db: Database): DataIndexes {
     if (list) list.push(leave);
     else approvedLeaveByEmployee.set(leave.employeeId, [leave]);
   }
-  const value = { attendanceByKey, attendanceByEmployee, approvedLeaveByEmployee };
-  cachedIndexes = { version, value };
+  return approvedLeaveByEmployee;
+}
+
+function rebuildIndexes(db: Database): DataIndexes {
+  const entries = new Map<Attendance, IndexEntry>();
+  const attendanceByKey = new Map<string, Attendance>();
+  const attendanceByEmployee = new Map<string, Attendance[]>();
+  for (const record of db.attendance) {
+    entries.set(record, { employeeId: record.employeeId, date: record.date, seen: 0 });
+    attendanceByKey.set(attendanceKey(record), record);
+    const list = attendanceByEmployee.get(record.employeeId);
+    if (list) list.push(record);
+    else attendanceByEmployee.set(record.employeeId, [record]);
+  }
+  const value = { attendanceByKey, attendanceByEmployee, approvedLeaveByEmployee: approvedLeaves(db) };
+  indexState = { db, version, gen: 0, value, entries };
   return value;
+}
+
+/**
+ * Faqat o‘zgargan davomat qatorlari qayta indekslanadi. Ilgari har yozuvdan (har «keldi»dan) keyin
+ * butun davomat (100 000+ qator) noldan qurilardi — ~0.6 s server to‘xtab qolardi; endi bir o‘tish
+ * (obyekt bo‘yicha Map, satr kalit yasalmaydi) va faqat yangi/o‘chirilgan qatorlar.
+ * Ro‘yxatlar copy-on-write: oldin olingan massiv o‘zgarmaydi (qo‘llovchi kod uchun xavfsiz).
+ * Qatorning xodimi yoki sanasi joyida o‘zgarsa yoki o‘zgarish juda ko‘p bo‘lsa — to‘liq qayta quriladi.
+ */
+function refreshIndexes(state: IndexState, db: Database): DataIndexes {
+  const gen = ++state.gen;
+  const added: Attendance[] = [];
+  let marked = 0;
+  for (const record of db.attendance) {
+    const entry = state.entries.get(record);
+    if (!entry) {
+      added.push(record);
+      continue;
+    }
+    if (entry.employeeId !== record.employeeId || entry.date !== record.date) return rebuildIndexes(db);
+    if (entry.seen !== gen) {
+      entry.seen = gen;
+      marked += 1;
+    }
+  }
+  const removedCount = state.entries.size - marked;
+  const changes = added.length + removedCount;
+  if (changes > 2_000 && changes > db.attendance.length / 10) return rebuildIndexes(db);
+
+  const { attendanceByKey, attendanceByEmployee } = state.value;
+  if (removedCount > 0) {
+    const removed = new Set<Attendance>();
+    const missingKeys = new Set<string>();
+    const affected = new Set<string>();
+    for (const [record, entry] of state.entries) {
+      if (entry.seen === gen) continue;
+      removed.add(record);
+      affected.add(entry.employeeId);
+      const key = attendanceKey(entry);
+      if (attendanceByKey.get(key) === record) {
+        attendanceByKey.delete(key);
+        missingKeys.add(key);
+      }
+    }
+    for (const record of removed) state.entries.delete(record);
+    for (const employeeId of affected) {
+      const next = (attendanceByEmployee.get(employeeId) || []).filter((record) => !removed.has(record));
+      if (next.length) attendanceByEmployee.set(employeeId, next);
+      else attendanceByEmployee.delete(employeeId);
+      // Bir kalitda ikki qator bo‘lgan bo‘lsa (eski xato), qolgani kalitga qaytadi — oxirgisi ustun, xuddi to‘liq qurishdagidek.
+      for (const record of next) if (missingKeys.has(attendanceKey(record))) attendanceByKey.set(attendanceKey(record), record);
+    }
+  }
+  if (added.length) {
+    const grouped = new Map<string, Attendance[]>();
+    for (const record of added) {
+      state.entries.set(record, { employeeId: record.employeeId, date: record.date, seen: gen });
+      attendanceByKey.set(attendanceKey(record), record);
+      const list = grouped.get(record.employeeId);
+      if (list) list.push(record);
+      else grouped.set(record.employeeId, [record]);
+    }
+    for (const [employeeId, list] of grouped) attendanceByEmployee.set(employeeId, [...(attendanceByEmployee.get(employeeId) || []), ...list]);
+  }
+  // Ta’tillar kam — holati joyida o‘zgaradi (tasdiqlash), shuning uchun har safar qayta yig‘iladi.
+  state.value.approvedLeaveByEmployee = approvedLeaves(db);
+  state.version = version;
+  return state.value;
+}
+
+/**
+ * Tez qidirish uchun indekslar (xodim+sana → davomat va h.k.). Ma’lumot
+ * o‘zgarganda faqat o‘zgargan qismi yangilanadi. Faqat o‘qish (GET) yo‘llarida ishlating.
+ */
+export function dataIndexes(db: Database): DataIndexes {
+  const state = indexState;
+  if (state && state.db === db && state.version === version) return state.value;
+  if (!state || state.db !== db) return rebuildIndexes(db);
+  return refreshIndexes(state, db);
 }
 
 /** Audit yozuvida biometrik ma’lumot va rasm saqlanmaydi (yuz vektori, Face ID namunalari, foto). */

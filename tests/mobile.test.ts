@@ -148,7 +148,7 @@ describe("mobil ilova: faollashtirish va ishonchli qurilma", () => {
     expect((await call("GET", "/api/mini/ping", undefined, session.accessToken)).body.employeeId).toBe("a");
   });
 
-  it("refresh rotatsiyasi; eski refresh qayta ishlatilsa sessiya yopiladi", async () => {
+  it("refresh rotatsiyasi; javobi yo‘qolgan token qisqa muddat qabul qilinadi, keyin — sessiya yopiladi", async () => {
     const first = await refresh(phoneX, session.deviceId, session.sessionId, session.refreshToken);
     expect(first.status).toBe(200);
     expect(first.body.refreshToken).not.toBe(session.refreshToken);
@@ -161,9 +161,28 @@ describe("mobil ilova: faollashtirish va ishonchli qurilma", () => {
       signature: signAs(phoneY, `staffora:refresh:${ch.nonce}:${session.sessionId}`),
     });
     expect(bad.body.code).toBe("SIGNATURE");
-    const reused = await refresh(phoneX, session.deviceId, session.sessionId, session.refreshToken);
+    // Sekin tarmoq: `first` javobi telefonga yetmagan — telefon eski token bilan qayta urinadi. Sessiya yopilmaydi.
+    const retried = await refresh(phoneX, session.deviceId, session.sessionId, session.refreshToken);
+    expect(retried.status).toBe(200);
+    expect(retried.body.refreshToken).not.toBe(first.body.refreshToken);
+    expect((await call("GET", "/api/mobile/me", undefined, retried.body.accessToken)).status).toBe(200);
+    // Eski token boshqa kalit bilan — baribir rad (imzo tekshiruvi kechirimdan oldin).
+    const { body: ch2 } = await call("POST", "/api/mobile/auth/challenge", { deviceId: session.deviceId });
+    const foreign = await call("POST", "/api/mobile/auth/refresh", {
+      sessionId: session.sessionId,
+      refreshToken: first.body.refreshToken,
+      nonce: ch2.nonce,
+      signature: signAs(phoneY, `staffora:refresh:${ch2.nonce}:${session.sessionId}`),
+    });
+    expect(foreign.body.code).toBe("SIGNATURE");
+    // Kechirim muddati o‘tgandan keyin oldingi token — o‘g‘irlik ehtimoli: sessiya yopiladi.
+    await store.updateDb((db) => {
+      const row = db.mobileSessions.find((s) => s.id === session.sessionId)!;
+      row.lastUsedAt = new Date(Date.now() - 5 * 86_400_000).toISOString();
+    });
+    const reused = await refresh(phoneX, session.deviceId, session.sessionId, first.body.refreshToken);
     expect(reused.body.code).toBe("SESSION_REUSED");
-    expect((await call("GET", "/api/mobile/me", undefined, first.body.accessToken)).status).toBe(401);
+    expect((await call("GET", "/api/mobile/me", undefined, retried.body.accessToken)).status).toBe(401);
   });
 
   it("logout qurilmani uzmaydi: A yangi kod bilan qayta kira oladi", async () => {

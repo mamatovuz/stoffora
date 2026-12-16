@@ -156,6 +156,7 @@ import { createSupportAdminRouter } from "./support/routes";
 import { setAiRosterProvider } from "./ai/actions";
 import { createMcpPanelRouter, createMcpProtocolRouter, type McpHttpRuntime } from "./mcp/routes";
 import { collectRoutes } from "./mcp/server";
+import { clientIpMiddleware } from "./client-ip";
 import { corporateSignIn, createCorporateAdminRouter, createCorporatePublicRouter, requireCorporateAuth, setCorporateCookie } from "./corporate/auth";
 
 const fieldLabels: Record<string, string> = {
@@ -221,6 +222,8 @@ if (production) {
 }
 
 app.set("trust proxy", 1);
+// Cloudflare ortida `req.ip` — Cloudflare serveri; haqiqiy mijoz IP’si (limitlar va audit uchun).
+app.use(clientIpMiddleware());
 app.disable("x-powered-by");
 const site = siteConfig(publicAppUrl);
 // staffora.uz → statik Next landing; app.staffora.uz va Railway hosti → Vite panel.

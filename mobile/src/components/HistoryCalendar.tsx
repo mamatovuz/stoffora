@@ -8,6 +8,7 @@ import { AttendanceEditSheet, type EditTarget } from "./AttendanceEditSheet";
 import { MiniMap } from "./MiniMap";
 import { WEEKDAYS_SHORT, dateLongUz, duration, monthUz, tashkentIsoDate } from "@/lib/format";
 import { useTheme } from "@/lib/theme";
+import { readCached, writeCached } from "@/lib/useData";
 
 /*
  * Davomat tarixi (kalendar): kun rangi, tanlangan kun tafsiloti (kirish/chiqish, grafik,
@@ -55,8 +56,14 @@ export function HistoryCalendar({
   const today = tashkentIsoDate();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState(today);
-  const [data, setData] = useState<MonthData | null>(null);
-  const [day, setDay] = useState<DayData | null>(null);
+  /*
+   * Oxirgi ko‘rilgan oy va kun telefonda saqlanadi (lib/useData keshi, hisobga bog‘langan): ekran darhol
+   * ochiladi, yangi ma’lumot fonda keladi. Internet sekin/uzilgan bo‘lsa — oxirgi ma’lumot qoladi, xato chiqmaydi.
+   */
+  const monthKey = `${base}?month=${month}`;
+  const dayKey = `${base}/day?date=${selected}`;
+  const [data, setData] = useState<MonthData | null>(() => readCached<MonthData>(monthKey) ?? null);
+  const [day, setDay] = useState<DayData | null>(() => readCached<DayData>(dayKey) ?? null);
   const [error, setError] = useState("");
   const [mark, setMark] = useState<Mark | null>(null);
   const [editing, setEditing] = useState<EditTarget | null>(null);
@@ -68,33 +75,43 @@ export function HistoryCalendar({
   const [monthReq, setMonthReq] = useState({ fetcher, base, month, version });
   if (monthReq.fetcher !== fetcher || monthReq.base !== base || monthReq.month !== month || monthReq.version !== version) {
     setMonthReq({ fetcher, base, month, version });
-    setData(null);
+    // Tuzatishdan keyin (version) eski oy ko‘rsatilmaydi; oy almashsa — keshdagisi darhol.
+    setData(monthReq.version !== version ? null : (readCached<MonthData>(monthKey) ?? null));
     setError("");
   }
   const [dayReq, setDayReq] = useState({ fetcher, base, selected, version });
   if (dayReq.fetcher !== fetcher || dayReq.base !== base || dayReq.selected !== selected || dayReq.version !== version) {
     setDayReq({ fetcher, base, selected, version });
-    setDay(null);
+    setDay(dayReq.version !== version ? null : (readCached<DayData>(dayKey) ?? null));
   }
 
   useEffect(() => {
     let live = true;
-    fetcher<MonthData>(`${base}?month=${month}`)
-      .then((d) => live && setData(d))
-      .catch((e) => live && setError(e instanceof Error ? e.message : "Xatolik"));
+    fetcher<MonthData>(monthKey)
+      .then((d) => {
+        writeCached(monthKey, d);
+        if (live) setData(d);
+      })
+      .catch((e) => {
+        // Keshdagi ma’lumot ko‘rinib turgan bo‘lsa — fondagi tarmoq xatosi ko‘rsatilmaydi.
+        if (live && !readCached(monthKey)) setError(e instanceof Error ? e.message : "Xatolik");
+      });
     return () => {
       live = false;
     };
-  }, [fetcher, base, month, version]);
+  }, [fetcher, monthKey, version]);
   useEffect(() => {
     let live = true;
-    fetcher<DayData>(`${base}/day?date=${selected}`)
-      .then((d) => live && setDay(d))
+    fetcher<DayData>(dayKey)
+      .then((d) => {
+        writeCached(dayKey, d);
+        if (live) setDay(d);
+      })
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [fetcher, base, selected, version]);
+  }, [fetcher, dayKey, version]);
 
   const go = (d: number) => {
     haptic.select();

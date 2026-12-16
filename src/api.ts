@@ -1,3 +1,5 @@
+import { NetError, parseJson, resilientFetch, type Fetched } from "./net";
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -61,64 +63,49 @@ export const hasPreviewToken = () => Boolean(previewToken);
 /** Oddiy fetch (fayl yuklab olish) uchun — Bearer sarlavhasi (Mini App yoki ko‘rish rejimi). */
 export const authHeaders = (): Record<string, string> => (bearerToken || previewToken ? { authorization: `Bearer ${bearerToken || previewToken}` } : {});
 
-/** So‘rov 20 soniyadan oshsa to‘xtatiladi — ekran cheksiz «yuklanmoqda»da qolmasin. */
-const REQUEST_TIMEOUT_MS = 20_000;
-/** Mobil tarmoqdagi qisqa uzilishlarda qayta urinish oraliqlari (ms). */
-const RETRY_DELAYS = [600, 1500];
+/** Tarmoq xatosi → foydalanuvchiga tushunarli matn (status 0 — internetsiz rejim shunga qaraydi). */
+export function networkApiError(error: unknown): unknown {
+  if (!(error instanceof NetError)) return error;
+  return new ApiError(
+    error.timeout
+      ? "Server javob bermadi. Birozdan keyin qayta urinib ko‘ring."
+      : "Server bilan aloqa yo‘q. Internetni tekshirib, qayta urinib ko‘ring.",
+    0,
+    "NETWORK",
+  );
+}
 
+/**
+ * API so‘rovi. O‘qish (GET) — vaqt chegarasi (javob tanasi bilan), hedging va qayta urinish (src/net.ts);
+ * ma’lumot o‘zgartiradigan so‘rovlar ikki marta bajarilib qolmasligi uchun takrorlanmaydi, faqat
+ * `retry: true` bo‘lsa (masalan, kirish) va faqat ulanish xatosida.
+ * `timeoutMs` — GET’da bitta urinish chegarasi, boshqalarida butun so‘rov chegarasi.
+ */
 export async function api<T>(
   url: string,
   options: RequestInit & { retry?: boolean; timeoutMs?: number } = {},
 ): Promise<T> {
-  const { retry, timeoutMs = REQUEST_TIMEOUT_MS, ...init } = options;
-  // O‘qish so‘rovlari va aniq ruxsat berilganlar (masalan, kirish) qayta uriniladi;
-  // ma’lumot o‘zgartiradigan so‘rovlar ikki marta bajarilib qolmasligi uchun — yo‘q.
-  const retriable = retry ?? (!init.method || init.method === "GET");
-  let response: Response | undefined;
-  for (let attempt = 0; ; attempt += 1) {
-    const controller = init.signal ? undefined : new AbortController();
-    const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : undefined;
-    try {
-      response = await fetch(`/api${url}`, {
-        credentials: "include",
-        ...init,
-        signal: init.signal || controller?.signal,
-        headers: {
-          ...(init.body ? { "content-type": "application/json" } : {}),
-          ...(bearerToken || previewToken ? { authorization: `Bearer ${bearerToken || previewToken}` } : {}),
-          ...init.headers,
-        },
-      });
-      // Server qayta ishga tushayotgan (502/503/504) bo‘lsa — o‘qish so‘rovi qayta uriniladi.
-      if (retriable && [502, 503, 504].includes(response.status) && attempt < RETRY_DELAYS.length) {
-        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]));
-        continue;
-      }
-      break;
-    } catch (reason) {
-      if (init.signal?.aborted) throw reason;
-      if (retriable && attempt < RETRY_DELAYS.length && navigator.onLine !== false) {
-        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]));
-        continue;
-      }
-      throw new ApiError(
-        controller?.signal.aborted
-          ? "Server javob bermadi. Birozdan keyin qayta urinib ko‘ring."
-          : "Server bilan aloqa yo‘q. Internetni tekshirib, qayta urinib ko‘ring.",
-        0,
-      );
-    } finally {
-      if (timer) window.clearTimeout(timer);
-    }
+  const { retry, timeoutMs, ...init } = options;
+  let fetched: Fetched;
+  try {
+    fetched = await resilientFetch(`/api${url}`, {
+      credentials: "include",
+      ...init,
+      retry,
+      timeoutMs,
+      headers: {
+        ...(init.body ? { "content-type": "application/json" } : {}),
+        ...(bearerToken || previewToken ? { authorization: `Bearer ${bearerToken || previewToken}` } : {}),
+        ...init.headers,
+      },
+    });
+  } catch (reason) {
+    throw networkApiError(reason);
   }
+  const { response, text } = fetched;
   if (response.status === 423) window.dispatchEvent(new Event("staffora:locked"));
   if (!response.ok) {
-    let body: { message?: string; code?: string } & Record<string, unknown> = {};
-    try {
-      body = await response.json();
-    } catch {
-      /* JSON emas */
-    }
+    const body = parseJson<{ message?: string; code?: string } & Record<string, unknown>>(text, {});
     // Ko‘rish sessiyasi tugagan — token tashlanadi (keyingi so‘rovlar oddiy cookie sessiyasi bilan).
     if (response.status === 401 && body.code === "PREVIEW_ENDED") clearPreviewToken();
     throw new ApiError(
@@ -128,8 +115,8 @@ export async function api<T>(
       body,
     );
   }
-  if (response.status === 204) return undefined as T;
-  return response.json();
+  if (response.status === 204 || !text) return undefined as T;
+  return JSON.parse(text) as T;
 }
 export const post = <T>(url: string, body: unknown = {}, options: { timeoutMs?: number } = {}) =>
   api<T>(url, { ...options, method: "POST", body: JSON.stringify(body) });

@@ -27,7 +27,8 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { ApiError } from "../api";
+import { ApiError, networkApiError } from "../api";
+import { parseJson, resilientFetch, type Fetched } from "../net";
 import { can } from "@/lib/permissions";
 import { dateLongUz, dateUz, duration, tashkentClock, tashkentIsoDate } from "@/lib/format";
 import { FineSheet, MoneyView } from "./mini/MoneyTools";
@@ -55,40 +56,24 @@ type Toast = (text: string, tone?: "ok" | "error") => void;
 
 function client(token: string) {
   return async function call<T>(url: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> {
-    let response: Response | undefined;
-    // O‘qish so‘rovlari mobil tarmoqdagi qisqa uzilishda 2 marta qayta uriniladi (qarorlar — yo‘q).
-    const delays = method === "GET" ? [600, 1500] : [];
-    for (let attempt = 0; ; attempt += 1) {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 20_000);
-      try {
-        response = await fetch(`/api${url}`, {
-          method,
-          credentials: "omit",
-          signal: controller.signal,
-          headers: { authorization: `Bearer ${token}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
-          body: body !== undefined ? JSON.stringify(body) : undefined,
-        });
-        if ([502, 503, 504].includes(response.status) && attempt < delays.length) {
-          await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
-          continue;
-        }
-        break;
-      } catch {
-        if (attempt < delays.length && navigator.onLine !== false) {
-          await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
-          continue;
-        }
-        throw new ApiError(controller.signal.aborted ? "Server javob bermadi. Birozdan keyin qayta urinib ko‘ring." : "Server bilan aloqa yo‘q.", 0);
-      } finally {
-        window.clearTimeout(timer);
-      }
+    // O‘qish so‘rovlari: vaqt chegarasi (tana bilan), hedging va qayta urinish (src/net.ts); qarorlar — bir marta.
+    let fetched: Fetched;
+    try {
+      fetched = await resilientFetch(`/api${url}`, {
+        method,
+        credentials: "omit",
+        headers: { authorization: `Bearer ${token}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } catch (reason) {
+      throw networkApiError(reason);
     }
+    const { response, text } = fetched;
     if (!response.ok) {
-      const data = (await response.json().catch(() => ({}))) as { message?: string };
+      const data = parseJson<{ message?: string }>(text, {});
       throw new ApiError(data.message || `So‘rov bajarilmadi (${response.status}).`, response.status);
     }
-    return response.json() as Promise<T>;
+    return parseJson<T>(text, undefined as T);
   };
 }
 
