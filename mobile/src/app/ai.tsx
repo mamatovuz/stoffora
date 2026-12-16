@@ -306,28 +306,40 @@ const Bubble = memo(function Bubble({ m, c }: { m: Msg; c: Colors }) {
   );
 });
 
-/** Juda sodda Markdown: **qalin**, «- » ro‘yxat, qatorlar. AI matni tarjima qilinmaydi (RawText). */
+/**
+ * Juda sodda Markdown: **qalin**, «- » / «1. » ro‘yxat, qatorlar. AI matni tarjima qilinmaydi (RawText).
+ * Pufakchaning eni matnga qarab o‘lchanadi — shuning uchun matnga `flex: 1` BERILMAYDI (asosi 0 bo‘lib,
+ * har harf alohida qatorga tushardi); qatordagi matn `flexShrink: 1` bilan faqat sig‘maganda o‘raladi.
+ */
 function Rich({ text, color }: { text: string; color: string }) {
-  const lines = text.split("\n");
+  const lines = text.trim().split("\n");
+  const inline = (body: string) =>
+    body.split(/(\*\*[^*]+\*\*)/g).map((part, j) =>
+      part.startsWith("**") && part.endsWith("**") ? (
+        <RawText key={j} style={{ fontWeight: "600" }}>
+          {part.slice(2, -2)}
+        </RawText>
+      ) : (
+        part
+      ),
+    );
   return (
-    <View style={{ gap: 3 }}>
+    <View style={{ gap: 4 }}>
       {lines.map((line, i) => {
-        const bullet = /^\s*[-•*]\s+/.test(line);
-        const body = line.replace(/^\s*[-•*]\s+/, "");
-        if (!body.trim()) return <View key={i} style={{ height: 4 }} />;
+        const mark = /^\s*(?:[-•*]|(\d+)[.)])\s+/.exec(line);
+        const body = mark ? line.slice(mark[0].length) : line;
+        if (!body.trim()) return <View key={i} style={{ height: 2 }} />;
+        if (!mark)
+          return (
+            <RawText key={i} style={[typo.body, st.richText, { color }]} selectable>
+              {inline(body)}
+            </RawText>
+          );
         return (
-          <View key={i} style={{ flexDirection: "row", gap: 6 }}>
-            {bullet ? <RawText style={[typo.body, { color, opacity: 0.6 }]}>•</RawText> : null}
-            <RawText style={[typo.body, { color, flex: 1, lineHeight: 21 }]} selectable>
-              {body.split(/(\*\*[^*]+\*\*)/g).map((part, j) =>
-                part.startsWith("**") && part.endsWith("**") ? (
-                  <RawText key={j} style={{ fontWeight: "700" }}>
-                    {part.slice(2, -2)}
-                  </RawText>
-                ) : (
-                  part
-                ),
-              )}
+          <View key={i} style={st.richItem}>
+            <RawText style={[typo.body, st.richMark, { color }]}>{mark[1] ? `${mark[1]}.` : "•"}</RawText>
+            <RawText style={[typo.body, st.richText, { color, flexShrink: 1 }]} selectable>
+              {inline(body)}
             </RawText>
           </View>
         );
@@ -336,9 +348,19 @@ function Rich({ text, color }: { text: string; color: string }) {
   );
 }
 
+/** Jadval satri: «#» ustuni bo‘lsa — tartib raqami, birinchi mazmunli ustun — nom, qolgani — izoh. */
+function tableRow(columns: string[], row: string[]) {
+  const rank = columns[0] === "#" ? row[0] : undefined;
+  const cells = rank !== undefined ? row.slice(1) : row;
+  return { rank, name: cells[0] || "—", meta: cells.slice(1).filter((x) => x && x !== "—").join(" · ") };
+}
+
 const toneColor = (c: Colors, tone?: Tone) => (tone === "green" ? c.success : tone === "amber" ? c.warn : tone === "red" ? c.danger : tone === "blue" ? c.accent : c.ink);
 
+const TABLE_PREVIEW = 6;
+
 function CardView({ card, c }: { card: AiCard; c: Colors }) {
+  const [open, setOpen] = useState(false);
   return (
     <View style={[st.card, { backgroundColor: c.card }]}>
       {card.kind !== "profile" ? (
@@ -360,18 +382,32 @@ function CardView({ card, c }: { card: AiCard; c: Colors }) {
         </View>
       ) : card.kind === "table" ? (
         <View>
-          {card.rows.slice(0, 12).map((row, i) => (
-            <View key={i} style={[st.tr, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line }]}>
-              <RawText style={[typo.bodyStrong, { color: c.ink, flex: 1 }]} numberOfLines={1}>
-                {row[0]}
-              </RawText>
-              <RawText style={[typo.sub, { color: c.muted, maxWidth: "58%", textAlign: "right" }]} numberOfLines={1}>
-                {row.slice(1).filter((x) => x && x !== "—").join(" · ")}
-              </RawText>
-            </View>
-          ))}
-          {card.rows.length > 12 || card.more ? (
-            <RawText style={[typo.caption, { color: c.muted, paddingTop: 6 }]}>+{Math.max(card.rows.length - 12, 0) + (card.more || 0)} ta yana</RawText>
+          {(open ? card.rows : card.rows.slice(0, TABLE_PREVIEW)).map((row, i) => {
+            const r = tableRow(card.columns, row);
+            return (
+              <View key={i} style={[st.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line }]}>
+                {r.rank !== undefined ? <RawText style={[typo.sub, st.rank, { color: c.muted }]}>{r.rank}</RawText> : null}
+                <View style={{ flex: 1, gap: 2 }}>
+                  <RawText style={[typo.bodyStrong, { color: c.ink }]} numberOfLines={1}>
+                    {r.name}
+                  </RawText>
+                  {r.meta ? (
+                    <RawText style={[typo.sub, { color: c.muted }]} numberOfLines={2}>
+                      {r.meta}
+                    </RawText>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+          {card.rows.length > TABLE_PREVIEW ? (
+            <Pressable onPress={() => setOpen((v) => !v)} hitSlop={6} style={({ pressed }) => [st.more, { borderTopColor: c.line, opacity: pressed ? 0.5 : 1 }]}>
+              <Text style={[typo.bodyStrong, { color: c.accent }]}>{open ? "Yig‘ish" : `Yana ${card.rows.length - TABLE_PREVIEW} tasini ko‘rsatish`}</Text>
+              <Icon name={open ? "chevron-up" : "chevron-down"} size={16} color={c.accent} />
+            </Pressable>
+          ) : null}
+          {card.more && (open || card.rows.length <= TABLE_PREVIEW) ? (
+            <RawText style={[typo.caption, { color: c.muted, paddingTop: 8 }]}>Yana {card.more} ta — to‘liq ro‘yxat panelda</RawText>
           ) : null}
         </View>
       ) : (
@@ -443,6 +479,12 @@ const st = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   stat: { flexBasis: "47%", flexGrow: 1, borderRadius: radius.tile, paddingVertical: 10, paddingHorizontal: 12, gap: 2 },
   tr: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
+  rank: { width: 22, textAlign: "center", fontVariant: ["tabular-nums"] },
+  more: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingTop: 12, marginTop: 2, borderTopWidth: StyleSheet.hairlineWidth },
+  richText: { lineHeight: 22 },
+  richItem: { flexDirection: "row", gap: 8, paddingLeft: 2 },
+  richMark: { lineHeight: 22, opacity: 0.55, minWidth: 12 },
   avatar: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },
   pill: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
   action: { flex: 1, height: 44, borderRadius: radius.button, alignItems: "center", justifyContent: "center" },

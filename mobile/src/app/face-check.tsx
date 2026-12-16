@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { TileMap } from "@/components/TileMap";
 import { Button, Icon, haptic } from "@/components/ui";
 import { ApiError, errorText, post } from "@/lib/api";
-import { FRAME, PLACEMENT_TEXT, TURN_YAW, grabFrame, placement, probeFace, smallPictureSize, verifyFaces, type Placement } from "@/lib/faceCamera";
+import { FRAME, PLACEMENT_TEXT, TURN_YAW, grabFrame, placement, probeFace, smallPictureSize, verifyFaces, visibleArea, type Placement, type Visible } from "@/lib/faceCamera";
 import { duration, tashkentClock } from "@/lib/format";
 import { currentFix, distanceMeters, locationPermission, quickFix, type Fix } from "@/lib/location";
 import type { Attendance, HomeData } from "@/lib/types";
@@ -29,6 +29,8 @@ import { flushMarks, knownBranches, queueMark } from "@/lib/offlineMarks";
 type Phase = "face" | "verifying" | "locating" | "qr" | "committing" | "done" | "error" | "offline" | "saved";
 const isOffline = (reason: unknown) => reason instanceof ApiError && reason.code === "NETWORK";
 const GREEN_STREAK = 2;
+/** Pastki panel kamera ustiga shuncha kiradi (st.panel marginTop) — yuz u yerda ko‘rinmaydi. */
+const PANEL_OVERLAP = 26;
 
 export default function FaceCheck() {
   const insets = useSafeAreaInsets();
@@ -61,6 +63,13 @@ export default function FaceCheck() {
   const frames = useRef<string[]>([]);
   const [savedAt, setSavedAt] = useState("");
   const [area, setArea] = useState<{ w: number; h: number } | null>(null);
+  /** Kadrning ekranda ko‘rinadigan qismi — yuz shu yerga to‘liq tushsa yetarli (markaz shart emas). */
+  const visible = useRef<Visible>(visibleArea(3, 4));
+  useEffect(() => {
+    if (area) visible.current = visibleArea(area.w, area.h, PANEL_OVERLAP);
+  }, [area]);
+  /** Server kadrlarni qaytarsa (yuz aniq emas / jonlilik) — foydalanuvchiga qisqa sabab. */
+  const [note, setNote] = useState("");
   // Oxirgi aniqlangan yuz (rasmga nisbatan 0..1) — ramka shu joyga suriladi.
   const [faceBox, setFaceBox] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const [anim] = useState(() => ({ left: new Animated.Value(0), top: new Animated.Value(0), size: new Animated.Value(0) }));
@@ -287,7 +296,7 @@ export default function FaceCheck() {
           if (Math.abs(probe.face.yaw - baseYaw) < TURN_YAW) continue;
           greens.push({ photo, yaw: probe.face.yaw });
         } else {
-          const where = placement(probe.face);
+          const where = placement(probe.face, visible.current);
           smooth = !probe.face || probe.percent === null ? null : smooth === null ? probe.percent : Math.round(smooth * 0.5 + probe.percent * 0.5);
           setPercent(smooth);
           const ok = where === "ok" && smooth !== null && smooth >= probe.passPercent;
@@ -307,6 +316,7 @@ export default function FaceCheck() {
           baseYaw = greens.reduce((s, g) => s + g.yaw, 0) / greens.length;
           greens = greens.slice(-2);
           haptic.select();
+          setNote("");
           setTurnAsk(true);
           continue;
         }
@@ -330,7 +340,9 @@ export default function FaceCheck() {
             return;
           }
           if (reason instanceof ApiError && ["NO_FACE", "NOT_LIVE", "REPLAY"].includes(reason.code || "")) {
-            // Kadrlar yaroqsiz — jimgina qaytadan (effekt qayta ishga tushadi).
+            // Kadrlar yaroqsiz — qaytadan (effekt qayta ishga tushadi), lekin sababi ko‘rinadi.
+            haptic.warning();
+            setNote(reason.code === "NOT_LIVE" ? "Yana bir bor: to‘g‘ri qarang, keyin boshingizni sekin yon tomonga buring" : "Yuz aniq chiqmadi — qimirlamay kameraga qarang");
             setGreen(false);
             setTurnAsk(false);
             setPhase("face");
@@ -367,6 +379,7 @@ export default function FaceCheck() {
     setPercent(null);
     setGreen(false);
     setTurnAsk(false);
+    setNote("");
     setPlace("loading");
     setFaceBox(null);
     scanned.current = false;
@@ -426,11 +439,13 @@ export default function FaceCheck() {
               : place === "loading"
                 ? "Kamera tayyorlanmoqda…"
                 : turnAsk
-                  ? "Boshingizni biroz yon tomonga buring"
+                  ? "Yaxshi! Endi boshingizni biroz yon tomonga buring"
                   : green
                   ? `Yuz tanildi${percent !== null ? ` · ${percent}%` : ""} — qimirlamang`
+                  : note && (place === "none" || place === "ok")
+                    ? note
                   : place === "ok" && percent !== null
-                    ? `Yuz tanilmadi · ${percent}%`
+                    ? `Yuz profilga mos kelmadi · ${percent}% — yorug‘roq joyga o‘ting`
                     : PLACEMENT_TEXT[place];
 
   if (!permission) return <View style={{ flex: 1, backgroundColor: "#000" }} />;
@@ -645,7 +660,7 @@ const st = StyleSheet.create({
   statusWrap: { position: "absolute", left: 0, right: 0, bottom: 40, alignItems: "center", paddingHorizontal: 24 },
   status: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 14, backgroundColor: "rgba(0,0,0,0.55)" },
   statusText: { color: "#fff", fontSize: 15, fontWeight: "600", textAlign: "center" },
-  panel: { marginTop: -26, borderTopLeftRadius: 26, borderTopRightRadius: 26, overflow: "hidden", backgroundColor: "#0B0B0C" },
+  panel: { marginTop: -PANEL_OVERLAP, borderTopLeftRadius: 26, borderTopRightRadius: 26, overflow: "hidden", backgroundColor: "#0B0B0C" },
   mapWrap: { position: "relative" },
   mapNote: { position: "absolute", left: 12, bottom: 12, maxWidth: "80%", flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: "rgba(20,20,22,0.82)" },
   mapNoteText: { color: "#fff", fontSize: 13, fontWeight: "500", flexShrink: 1 },
