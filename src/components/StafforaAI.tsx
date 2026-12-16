@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUp, Check, ChevronRight, History, Mic, Plus, RotateCcw, Settings2, ShieldAlert, Square, Trash2, X } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, Copy, Download, History, Maximize2, Mic, Minimize2, Plus, RotateCcw, Settings2, ShieldAlert, Square, Trash2, X } from "lucide-react";
 import { api, del, errorText, post } from "../api";
 import { useAuth } from "../auth";
 import mark from "../assets/staffora-mark.svg";
 import { Markdown } from "./Markdown";
 import type { AiCard, AiSuggestion } from "@/lib/ai/types";
+import "../sai-apple.css";
 
 /*
  * Staffora AI — pastki o‘ng burchakdagi yumaloq tugma (Staffora belgisi) va chat oynasi.
  * O‘qish savollari darhol bazadan javob beradi (hisobot yoki xodim kartasi bilan); har javob ostida
  * keyingi qadam tugmalari (Telegram botidagi bilan bir xil). O‘zgartirish buyruqlari tasdiqlash
  * kartasini ko‘rsatadi va faqat «Tasdiqlash»dan keyin bajariladi.
+ * Qo‘shimcha: Ctrl/⌘+J — ochish/yopish, javobdan nusxa olish, jadvalni CSV (Excel) qilib yuklash,
+ * oynani kattalashtirish (katta jadvallar uchun).
  */
 type Message = { id: string; role: "USER" | "ASSISTANT"; text: string; card?: AiCard; suggestions?: AiSuggestion[]; createdAt: string };
 type Conversation = { id: string; title: string; updatedAt: string };
@@ -24,6 +27,21 @@ const ASK = ["Bugungi davomatni ko‘rsat", "Bugun kechikkan xodimlar", "Bugun k
 /** Namunalar — yuborilmaydi, maydonga yoziladi (foydalanuvchi ism/qiymatni o‘zgartiradi). */
 const DO = ["Valiyev familiyali xodim bormi?", "ID E-1001 kim?", "ID E-1001 bugun 08:30 da keldi", "ID E-1001 oyligini 5 000 000 so‘m qil"];
 const PROVIDER: Record<string, string> = { OPENAI: "OpenAI", GEMINI: "Gemini", ANTHROPIC: "Claude", GROQ: "Groq", STAFFORA: "Staffora" };
+/** Jadval kartasini CSV ga aylantiradi (Excel o‘zbekcha harflarni to‘g‘ri ochishi uchun BOM bilan). */
+function downloadCsv(card: Extract<AiCard, { kind: "table" }>) {
+  const cell = (value: unknown) => {
+    const text = String(value ?? "");
+    return /[",;\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const csv = [card.columns, ...card.rows].map((row) => row.map(cell).join(";")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${(card.title || "staffora-ai").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "staffora-ai"}.csv`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const plain = (markdown: string) => markdown.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
 const clock = (iso: string) => new Date(iso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tashkent" });
 
 export function StafforaAI() {
@@ -40,6 +58,8 @@ export function StafforaAI() {
   const [error, setError] = useState("");
   const [lastFailed, setLastFailed] = useState("");
   const [pending, setPending] = useState<PendingAction>();
+  const [wide, setWide] = useState(() => localStorage.getItem("sai-wide") === "1");
+  const [copied, setCopied] = useState<string>();
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -62,6 +82,30 @@ export function StafforaAI() {
   useEffect(() => {
     void loadStatus();
   }, [loadStatus]);
+  // Ctrl/⌘ + J — istalgan sahifadan AI ni ochish/yopish.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "j") {
+        event.preventDefault();
+        setOpen((value) => !value);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
+    localStorage.setItem("sai-wide", wide ? "1" : "0");
+  }, [wide]);
+  async function copy(message: Message) {
+    const table = message.card?.kind === "table" ? `\n\n${[message.card.columns, ...message.card.rows].map((row) => row.join("\t")).join("\n")}` : "";
+    try {
+      await navigator.clipboard.writeText(plain(message.text) + table);
+      setCopied(message.id);
+      window.setTimeout(() => setCopied((id) => (id === message.id ? undefined : id)), 1600);
+    } catch {
+      setError("Nusxa olib bo‘lmadi — brauzer ruxsat bermadi.");
+    }
+  }
   useEffect(() => {
     if (!open) return;
     void Promise.all([loadConversations(), loadStatus()]);
@@ -212,7 +256,8 @@ export function StafforaAI() {
         className={`sai-fab ${open ? "open" : ""} ${busy ? "busy" : ""}`}
         aria-label={open ? "Staffora AI’ni yopish" : "Staffora AI"}
         aria-expanded={open}
-        data-tip="Staffora AI"
+        aria-keyshortcuts="Control+J Meta+J"
+        data-tip="Staffora AI · Ctrl+J"
         onClick={() => setOpen(!open)}
       >
         <span className="sai-fab-ring" aria-hidden />
@@ -221,7 +266,7 @@ export function StafforaAI() {
       </button>
 
       {open && (
-        <section className="sai-panel" role="dialog" aria-label="Staffora AI yordamchisi">
+        <section className={`sai-panel ${wide ? "wide" : ""}`} role="dialog" aria-label="Staffora AI yordamchisi">
           <header className="sai-head">
             <img src={mark} alt="" className="sai-head-mark" />
             <div className="sai-head-text">
@@ -236,6 +281,9 @@ export function StafforaAI() {
             </button>
             <button type="button" className={`sai-icon ${view === "history" ? "on" : ""}`} title="Suhbatlar tarixi" aria-label="Suhbatlar tarixi" onClick={() => setView(view === "history" ? "chat" : "history")}>
               <History size={17} />
+            </button>
+            <button type="button" className="sai-icon sai-wide-toggle" title={wide ? "Kichraytirish" : "Kattalashtirish"} aria-label={wide ? "Oynani kichraytirish" : "Oynani kattalashtirish"} onClick={() => setWide(!wide)}>
+              {wide ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
             <button type="button" className="sai-icon" title="Yopish" aria-label="Yopish" onClick={() => setOpen(false)}>
               <X size={18} />
@@ -334,6 +382,18 @@ export function StafforaAI() {
                           <Markdown text={m.card ? m.text.split("\n")[0] : m.text} />
                         </div>
                         {m.card && <ResultCard card={m.card} onNavigate={() => setOpen(false)} />}
+                        <div className="sai-msg-actions">
+                          <button type="button" title="Nusxa olish" aria-label="Javobdan nusxa olish" onClick={() => void copy(m)}>
+                            {copied === m.id ? <Check size={13} /> : <Copy size={13} />}
+                            <span>{copied === m.id ? "Nusxa olindi" : "Nusxa"}</span>
+                          </button>
+                          {m.card?.kind === "table" && (
+                            <button type="button" title="CSV (Excel) qilib yuklab olish" aria-label="Jadvalni CSV qilib yuklab olish" onClick={() => downloadCsv(m.card as Extract<AiCard, { kind: "table" }>)}>
+                              <Download size={13} />
+                              <span>Excel</span>
+                            </button>
+                          )}
+                        </div>
                         {/* Keyingi qadam — faqat oxirgi javob ostida (eski javoblarda tugmalar chalg‘itmasin). */}
                         {index === messages.length - 1 && !busy && !pending && m.suggestions?.length ? (
                           <div className="sai-next" aria-label="Keyingi savollar">
@@ -425,7 +485,7 @@ export function StafforaAI() {
                   </button>
                 </div>
               </form>
-              <p className="sai-foot">Javoblar faqat sizga ruxsat etilgan ma’lumotlardan · Enter — yuborish</p>
+              <p className="sai-foot">Faqat sizga ruxsat etilgan ma’lumotlardan · Enter — yuborish · Ctrl+J — ochish</p>
             </>
           )}
         </section>

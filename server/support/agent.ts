@@ -11,6 +11,7 @@ import { provisionCompany } from "../platform/provision";
 import { tempPassword } from "../platform/shared";
 import { platformAudit } from "../platform/audit";
 import { notifyAdmins } from "../platform/notify";
+import { isOpen, routeToOperators } from "./operators";
 
 /*
  * Telegram support AI miyasi (Business hisobga yozilgan xabarlar).
@@ -164,8 +165,6 @@ export async function handleSupportMessage(input: IncomingSupportMessage): Promi
   return serial(id, async () => {
     const db = await readDb();
     const existing = db.supportChats.find((c) => c.id === id);
-    if (existing?.pausedUntil && existing.pausedUntil > now()) return [];
-    if (db.platformSettings?.supportBot?.enabled === false) return [];
     const chat: SupportChat = existing
       ? structuredClone(existing)
       : {
@@ -182,6 +181,19 @@ export async function handleSupportMessage(input: IncomingSupportMessage): Promi
           createdAt: now(),
           updatedAt: now(),
         };
+    // AI jim (operator yoki support xodimi javob beryapti) yoki butunlay o‘chiq: xabar operatorga boradi.
+    const paused = Boolean(existing?.pausedUntil && existing.pausedUntil > now());
+    const disabled = db.platformSettings?.supportBot?.enabled === false;
+    if (paused || disabled) {
+      const note = (input.text || "").trim().slice(0, 2000) || (input.contactPhone ? `📞 ${input.contactPhone}` : "");
+      if (!note) return [];
+      chat.messages += 1;
+      if (chat.assignedTo && isOpen(chat)) await routeToOperators(chat, note, { compact: true, db }).catch(() => 0);
+      else if (disabled && !paused) await escalate(chat, note);
+      remember(chat, "user", note);
+      await saveChat(chat);
+      return [];
+    }
     chat.username = input.from.username || chat.username;
     chat.displayName = input.from.name || chat.displayName;
     chat.language = langOf(input.text, input.from.language, chat.language);
@@ -203,14 +215,28 @@ export async function handleSupportMessage(input: IncomingSupportMessage): Promi
     }
     remember(chat, "user", text || (input.contactPhone ? `📞 ${input.contactPhone}` : ""));
     for (const reply of replies) remember(chat, "assistant", reply.text);
-    chat.updatedAt = now();
-    await updateDb((next) => {
-      const index = next.supportChats.findIndex((c) => c.id === chat.id);
-      if (index >= 0) next.supportChats[index] = chat;
-      else next.supportChats.unshift(chat);
-      if (next.supportChats.length > 3000) next.supportChats = next.supportChats.slice(0, 3000);
-    });
+    await saveChat(chat);
     return replies;
+  });
+}
+
+async function saveChat(chat: SupportChat) {
+  chat.updatedAt = now();
+  await updateDb((next) => {
+    const index = next.supportChats.findIndex((c) => c.id === chat.id);
+    if (index >= 0) {
+      // Navbat paytida operator yoki panel o‘zgartirgan maydonlar yo‘qolmasin.
+      const live = next.supportChats[index];
+      chat.assignedTo = live.assignedTo;
+      chat.ref ||= live.ref;
+      chat.pausedUntil = live.pausedUntil && live.pausedUntil > (chat.pausedUntil || "") ? live.pausedUntil : chat.pausedUntil;
+      if (live.resolvedAt && (!chat.resolvedAt || live.resolvedAt > chat.resolvedAt) && (!chat.escalatedAt || live.resolvedAt > chat.escalatedAt)) {
+        chat.resolvedAt = live.resolvedAt;
+        chat.escalatedAt = undefined;
+      }
+      next.supportChats[index] = chat;
+    } else next.supportChats.unshift(chat);
+    if (next.supportChats.length > 3000) next.supportChats = next.supportChats.slice(0, 3000);
   });
 }
 
@@ -222,7 +248,7 @@ function remember(chat: SupportChat, role: "user" | "assistant", text: string) {
     .replace(/<[^>]+>/g, "")
     .slice(0, 500);
   chat.history.push({ role, text: clean, at: now() });
-  if (chat.history.length > 12) chat.history = chat.history.slice(-12);
+  if (chat.history.length > 20) chat.history = chat.history.slice(-20);
 }
 
 /** Support xodimi o‘zi yozdi — AI bu chatda jim turadi (yoki «/ai» bilan qayta yoqiladi). */
@@ -240,8 +266,17 @@ export async function ownerWrote(connectionId: string, chatId: string, text: str
   return resume;
 }
 
+/**
+ * AI hal qila olmadi: murojaat support operatorlariga (bot orqali) boradi.
+ * 15 daqiqa ichida takroriy uzatish — qisqa xabar; operator yo‘q bo‘lsa super adminlarga bildirishnoma.
+ */
 async function escalate(chat: SupportChat, text: string) {
+  const repeat = isOpen(chat) && Date.now() - Date.parse(chat.escalatedAt!) < 15 * 60_000;
   chat.escalatedAt = now();
+  chat.escalationReason = text.slice(0, 200);
+  chat.resolvedAt = undefined;
+  const sent = await routeToOperators(chat, text, { compact: repeat }).catch(() => 0);
+  if (sent) return;
   const who = `${chat.displayName}${chat.username ? ` (@${chat.username})` : ""}`;
   await notifyAdmins({ key: `support:${chat.id}`, text: `💬 Telegram support: ${who} menejer kutmoqda.\n«${text.slice(0, 200)}»`, permission: "support.read", cooldownMinutes: 30 }).catch(() => 0);
 }

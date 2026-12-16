@@ -41,6 +41,7 @@ import { FaceCheck } from "./mini/FaceCheck";
 import { NavMenu, type NavMenuItem } from "./mini/NavMenu";
 // Minimal va yengil qatlam: styles.css dan keyin yuklanadi (faqat Mini App bo‘lagi bilan).
 import "../mini-minimal.css";
+import "../mini-apple.css";
 
 // Bo‘limlar kerak bo‘lganda yuklanadi — birinchi ochilish tezroq.
 const MiniHistory = lazy(() => import("./mini/History").then((m) => ({ default: m.MiniHistory })));

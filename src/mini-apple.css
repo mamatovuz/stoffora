@@ -1,0 +1,271 @@
+/* =====================================================================
+   Mini App — Apple (iOS Human Interface Guidelines) qatlami.
+   styles.css va mini-minimal.css dan KEYIN yuklanadi (MiniApp.tsx).
+   Ranglar mobil ilova bilan bir xil (mobile/src/lib/theme.ts): systemGroupedBackground fon,
+   oq «inset grouped» kartalar, systemBlue urg‘u, iOS’dagi kabi qorong‘i rejim (qora fon + #1C1C1E).
+   Telegram mavzusi faqat kunduzgi/tungi rejimni tanlaydi — ranglar har doim bir xil.
+   Shisha (blur) faqat iOS’da: Android WebView’da aylantirish silliq qolsin.
+   ===================================================================== */
+
+/* ---------------------------------------------------------------- ranglar --- */
+.mini,
+html[data-mini-theme="light"] .mini {
+  --m-bg: #f2f2f7;
+  --m-card: #ffffff;
+  --m-ink: #1c1c1e;
+  --m-muted: #6e6e73;
+  --m-faint: #c4c4c7;
+  --m-press: #e5e5ea;
+  --m-accent: #007aff;
+  --m-accent-ink: #ffffff;
+  --m-link: #007aff;
+  --m-danger: #ff3b30;
+  --m-success: #248a3d;
+  --m-warn: #c26a00;
+  --m-line: rgba(60, 60, 67, 0.18);
+  --m-tint: rgba(118, 118, 128, 0.12);
+  --m-soft: color-mix(in srgb, #007aff 10%, #ffffff);
+  --m-radius: 22px;
+  --m-radius-sm: 14px;
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+html[data-tg-scheme="dark"]:not([data-mini-theme="light"]) .mini,
+html[data-mini-theme="dark"] .mini {
+  --m-bg: #000000;
+  --m-card: #1c1c1e;
+  --m-ink: #ffffff;
+  --m-muted: #98989f;
+  --m-faint: #48484a;
+  --m-press: #2c2c2e;
+  --m-accent: #0a84ff;
+  --m-link: #0a84ff;
+  --m-danger: #ff453a;
+  --m-success: #30d158;
+  --m-warn: #ff9f0a;
+  --m-line: rgba(84, 84, 88, 0.6);
+  --m-tint: rgba(118, 118, 128, 0.24);
+  --m-soft: color-mix(in srgb, #0a84ff 20%, #1c1c1e);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-tg-scheme]):not([data-mini-theme="light"]) .mini {
+    --m-bg: #000000;
+    --m-card: #1c1c1e;
+    --m-ink: #ffffff;
+    --m-muted: #98989f;
+    --m-faint: #48484a;
+    --m-press: #2c2c2e;
+    --m-accent: #0a84ff;
+    --m-link: #0a84ff;
+    --m-danger: #ff453a;
+    --m-success: #30d158;
+    --m-warn: #ff9f0a;
+    --m-line: rgba(84, 84, 88, 0.6);
+    --m-tint: rgba(118, 118, 128, 0.24);
+    --m-soft: color-mix(in srgb, #0a84ff 20%, #1c1c1e);
+    color-scheme: dark;
+  }
+}
+html[data-mini-contrast="1"] .mini {
+  --m-muted: color-mix(in srgb, var(--m-ink) 78%, transparent);
+  --m-line: color-mix(in srgb, var(--m-ink) 30%, transparent);
+}
+
+/* ------------------------------------------------------------- sarlavhalar --- */
+/* Yuqori qator: kichik izoh + katta, qalin salom (iOS «Large Title» ruhida). */
+.mini .mini-top { padding: 14px 20px 6px; }
+.mini .mini-top small { font-size: 13px; letter-spacing: -0.005em; }
+.mini .mini-top b { font-size: 22px; font-weight: 700; letter-spacing: -0.022em; }
+.mini .mini-avatar { width: 40px; height: 40px; background: var(--m-tint); font-size: 15px; }
+
+/* Bo‘lim sarlavhasi: chapda, katta (Large Title). */
+.mini .sec-title,
+.mini .mg-head h1,
+.mini .mini-title h1 {
+  margin: 4px 0 0;
+  color: var(--m-ink);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+  text-align: left;
+}
+.mini .sec-title { padding: 0 4px; }
+.mini .mg-head small { font-size: 13px; }
+
+/* Guruh sarlavhasi (BU OY, ISH JOYI…): iOS ro‘yxat sarlavhasi — kichik, bosh harf, kulrang. */
+.mini .mp-group-title {
+  margin: 22px 16px 6px;
+  color: var(--m-muted);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------- kartalar va ro‘yxat --- */
+.mini .mini-card,
+.mini .mp-group,
+.mini .cat-card,
+.mini .mh-hero,
+.mini .mh-stats,
+.mini .md-summary {
+  border-radius: var(--m-radius);
+  background: var(--m-card);
+  box-shadow: none;
+}
+.mini .mp-group { padding: 0 0 0 16px; }
+.mini .mp-row {
+  min-height: 48px;
+  padding-right: 16px;
+  border-bottom-color: var(--m-line);
+  font-size: 16px;
+  letter-spacing: -0.015em;
+  transition: background-color 0.18s ease;
+}
+.mini .mp-row b { color: var(--m-muted); font-weight: 400; }
+.mini a.mp-row:active,
+.mini button.mp-row:active { background: var(--m-press); }
+.mini .mini-row { border-bottom-color: var(--m-line); font-size: 15px; }
+
+/* ----------------------------------------------------------------- tugmalar --- */
+/* Asosiy tugma — iOS’dagi kabi kapsula, 17pt qalin yozuv; bosilganda ozgina kichrayadi. */
+.mini .mini-btn,
+.mini .mh-action {
+  min-height: 52px;
+  border-radius: 999px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  transition: transform 0.18s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.15s ease;
+}
+.mini .mh-action { height: 56px; }
+.mini .mini-btn:active:not(:disabled),
+.mini .mh-action:active:not(:disabled) { transform: scale(0.97); opacity: 0.9; }
+/* Karta ichidagi kichik tugmalar (Tasdiqlash / Rad etish): ixcham kapsula, ikkinchisi kulrang. */
+.mini .mini-btn.sm { min-height: 40px; padding: 0 14px; font-size: 15px; }
+.mini .mg-actions .mini-btn.ghost { border: 0; background: var(--m-tint); color: var(--m-ink); box-shadow: none; }
+.mini .mini-btn.secondary { background: var(--m-tint); color: var(--m-accent); }
+.mini .mini-btn.ghost { border-radius: 12px; color: var(--m-link); font-size: 16px; }
+.mini .mh-action.out { background: color-mix(in srgb, var(--m-danger) 12%, transparent); color: var(--m-danger); }
+
+/* Kirish maydonlari: kulrang to‘ldirilgan (iOS qidiruv maydoni kabi), chegara yo‘q. */
+.mini input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.mini textarea,
+.mini select {
+  border-color: transparent;
+  border-radius: 12px;
+  background-color: var(--m-tint);
+  color: var(--m-ink);
+  font-size: 16px;
+}
+.mini input:focus-visible,
+.mini textarea:focus-visible,
+.mini select:focus-visible { outline: 2px solid color-mix(in srgb, var(--m-accent) 45%, transparent); outline-offset: 0; }
+
+/* -------------------------------------------------------- segment boshqaruvi --- */
+/* iOS UISegmentedControl: kulrang yo‘lak, oq «sirpanchiq» soya bilan. */
+.mini .mini-seg {
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--m-tint);
+}
+.mini .mini-seg button {
+  padding: 7px 6px;
+  border-radius: 8px;
+  color: var(--m-ink);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+.mini .mini-seg button.on {
+  background: var(--m-card);
+  color: var(--m-ink);
+  font-weight: 600;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 3px 1px rgba(0, 0, 0, 0.04);
+}
+html[data-tg-scheme="dark"]:not([data-mini-theme="light"]) .mini .mini-seg button.on,
+html[data-mini-theme="dark"] .mini .mini-seg button.on { background: #636366; }
+/* Ichki (ikkinchi darajali) segment — yengilroq. */
+.mini .mg-subseg { background: transparent; padding: 0; }
+.mini .mg-subseg button.on { background: var(--m-tint); box-shadow: none; }
+
+/* ------------------------------------------------------------- pastki menyu --- */
+/* iOS tab bar: yupqa chiziq, kulrang ikonkalar, tanlangani systemBlue; 10pt yozuv. */
+.mini .mini-nav {
+  border-top: 0.5px solid var(--m-line);
+  background: color-mix(in srgb, var(--m-card) 96%, transparent);
+}
+html[data-tg-platform="ios"] .mini .mini-nav,
+html[data-tg-platform="macos"] .mini .mini-nav {
+  background: color-mix(in srgb, var(--m-card) 78%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+.mini .nm-key { color: #8e8e93; }
+.mini .nm-key.on { color: var(--m-accent); }
+.mini .nm-text { font-size: 10.5px; font-weight: 500; letter-spacing: 0.01em; }
+.mini .nm-key.on .nm-text { font-weight: 600; }
+
+/* --------------------------------------------------------------- bosh sahifa --- */
+.mini .mh-hero { padding-bottom: 18px; }
+.mini .mh-clock { letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+
+/* ------------------------------------------------- katalog («Bo‘limlar») --- */
+/* Plitkalar — Apple ikonkalaridagi kabi silliq kvadrat (squircle ≈ 23%). */
+.mini .cat-card { padding: 18px 8px 20px; }
+.mini .cat-title { margin: 0 10px 14px; font-size: 20px; font-weight: 700; letter-spacing: -0.025em; }
+.mini .cat-ico { width: 58px; height: 58px; border-radius: 14px; background: var(--m-soft); }
+.mini .cat-tile:active .cat-ico { transform: scale(0.92); }
+.mini .cat-label { font-size: 12px; letter-spacing: -0.005em; }
+
+/* --------------------------------------------------------------- rahbar paneli --- */
+.mini .mg-kpis > div,
+.mini .desk-tiles > * { border-radius: 18px; }
+.mini .mg-kpis b,
+.mini .desk-tiles b {
+  font-family: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+.mini .mg-refresh {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--m-tint);
+  color: var(--m-accent);
+}
+/* Tezkor amallar: kulrang kapsulalar, ko‘k yozuv (iOS «tinted» tugmalar). */
+.mini .mg-quick button,
+.mini .mg-quick a {
+  border: 0;
+  border-radius: 999px;
+  background: var(--m-card);
+  color: var(--m-accent);
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: none;
+}
+.mini .mg-quick button:active,
+.mini .mg-quick a:active { background: var(--m-press); }
+
+/* ---------------------------------------------------- chip, nishon, xabarlar --- */
+.mini .mini-chip { border-radius: 999px; font-weight: 500; }
+.mini .mini-badge { background: var(--m-danger); }
+.mini .mini-toast { border-radius: 16px; }
+
+/* Harakatni kamaytirish yoqilgan bo‘lsa — kichrayish effektlari ham yo‘q. */
+@media (prefers-reduced-motion: reduce) {
+  .mini .mini-btn:active:not(:disabled),
+  .mini .mh-action:active:not(:disabled),
+  .mini .cat-tile:active .cat-ico { transform: none; }
+}

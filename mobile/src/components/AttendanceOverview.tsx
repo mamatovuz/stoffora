@@ -22,10 +22,10 @@ export function AttendanceOverview<T extends OverviewRow>({ rows, date, onDate, 
   const today = tashkentIsoDate();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const groups: Group[] = [
-    { key: "ontime", label: "o‘z vaqtida kelgan", color: "#22C55E", test: (r) => (r.state === "IN" || r.state === "LEFT" || r.state === "PRACTICE") && !r.late },
-    { key: "late", label: "kechikib kelgan", color: "#F59E0B", test: (r) => r.late },
+    { key: "ontime", label: "o‘z vaqtida kelgan", color: "#34C759", test: (r) => (r.state === "IN" || r.state === "LEFT" || r.state === "PRACTICE") && !r.late },
+    { key: "late", label: "kechikib kelgan", color: "#FF9500", test: (r) => r.late },
     { key: "notyet", label: "hali kelmagan", color: "#38BDF8", test: (r) => r.state === "NOT_YET" },
-    { key: "absent", label: "kelmagan", color: "#EF4444", test: (r) => r.state === "ABSENT" },
+    { key: "absent", label: "kelmagan", color: "#FF3B30", test: (r) => r.state === "ABSENT" },
     { key: "leave", label: "ta’tilda", color: "#8B5CF6", test: (r) => r.state === "ON_LEAVE" },
     { key: "off", label: "dam olish kuni", color: "#A5C4F3", test: (r) => r.state === "DAY_OFF" },
     { key: "upcoming", label: "ish vaqti boshlanmagan", color: "#8E9AAF", test: (r) => r.state === "UPCOMING" },

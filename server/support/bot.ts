@@ -3,6 +3,7 @@ import type { BusinessConnection, InlineKeyboardButton, Message } from "grammy/t
 import { readDb, updateDb } from "../../lib/store";
 import type { SupportConnection } from "../../lib/support/types";
 import { handleSupportMessage, ownerWrote, type SupportReply } from "./agent";
+import { attachOperatorHandlers } from "./operators";
 
 /*
  * Asosiy @staffora_app boti + Telegram Business:
@@ -110,6 +111,8 @@ async function onBusinessMessage(api: Api, msg: Message & { business_connection_
 
 /** Asosiy botga ulanadi (server/telegram.ts). */
 export function attachSupportHandlers(bot: Bot) {
+  // Support operatorlari: /support, «Javob berish» tugmalari va javobni mijozga uzatish.
+  attachOperatorHandlers(bot);
   bot.on("business_connection", async (ctx) => {
     await saveConnection(connectionOf(ctx.businessConnection));
   });

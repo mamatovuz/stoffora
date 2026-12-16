@@ -497,7 +497,7 @@ const st = StyleSheet.create({
   ctl: { width: 38, height: 38, borderRadius: 12, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.16, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
   ctlSmall: { width: 34, height: 34, borderRadius: 10 },
   attribution: { position: "absolute", left: 8, fontSize: 9.5, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 5, overflow: "hidden" },
-  me: { position: "absolute", width: 18, height: 18, borderRadius: 9, backgroundColor: "#2563EB", borderWidth: 3, borderColor: "#fff", zIndex: 6 },
+  me: { position: "absolute", width: 18, height: 18, borderRadius: 9, backgroundColor: "#007AFF", borderWidth: 3, borderColor: "#fff", zIndex: 6 },
   branchPin: { position: "absolute", alignItems: "center", width: 120, zIndex: 1 },
   branchHead: { width: 40, height: 40, borderRadius: 13, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.22, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 4 },
   branchDot: { position: "absolute", width: 14, height: 14, borderRadius: 4, borderWidth: 2, zIndex: 1 },

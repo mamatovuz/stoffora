@@ -20,7 +20,7 @@ export async function ensureChannel() {
     name: "Staffora",
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 200, 120, 200],
-    lightColor: "#2563EB",
+    lightColor: "#007AFF",
   });
 }
 

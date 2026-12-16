@@ -14,7 +14,7 @@ export function TodayAndroidWidget({ props, dark }: { props: TodayProps | null; 
   const detail = fresh && props?.checkIn ? `Keldi ${props.checkIn}${props.checkOut ? ` · Ketdi ${props.checkOut}` : ""}` : props?.shift || "Staffora";
   const uri = action === "out" ? "staffora://go/checkout" : action === "in" ? "staffora://go/checkin" : "staffora://go/home";
   const label = action === "out" ? "Ishdan ketdim" : action === "in" ? "Ishga keldim" : "Ochish";
-  const ink = dark ? "#F1F5F9" : "#0F172A";
+  const ink = dark ? "#FFFFFF" : "#1C1C1E";
   const muted = dark ? "#94A3B8" : "#64748B";
   return (
     <FlexWidget

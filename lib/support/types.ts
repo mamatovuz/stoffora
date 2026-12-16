@@ -36,6 +36,16 @@ export interface SupportChat {
   admin?: boolean;
   /** Operatorga uzatilgan (AI hal qila olmadi). */
   escalatedAt?: string;
+  /** Uzatish sababi (qisqa). */
+  escalationReason?: string;
+  /** Qisqa kalit — bot tugmalarida (callback_data ≤ 64 bayt). */
+  ref?: string;
+  /** Murojaatni olgan support operatori. */
+  assignedTo?: { telegramId: string; name: string; at: string };
+  /** Operator «Hal qilindi» degan vaqt. */
+  resolvedAt?: string;
+  /** Operatorlarga yuborilgan xabarlar: operator shu xabarga «reply» qilsa, javob mijozga boradi. */
+  operatorMessages?: { telegramId: string; messageId: number }[];
   messages: number;
   createdAt: string;
   updatedAt: string;
@@ -66,8 +76,29 @@ export interface SupportBotSettings {
   connections?: SupportConnection[];
   /** Support hisobiga yozganda boshqaruv rejimi ochiladigan super adminlar (Telegram ID → foydalanuvchi). */
   adminLinks?: { userId: string; telegramId: string; name: string; linkedAt: string }[];
+  /** Support operatorlari: super admin Telegram ID ni kiritadi, xodim botga /support yozib ulanadi. */
+  operators?: SupportOperator[];
   updatedAt?: string;
   updatedBy?: string;
+}
+
+/**
+ * Support operatori (jonli xodim). AI hal qila olmagan murojaatlar unga @staffora_app orqali keladi,
+ * u esa javobni shu botning o‘zidan yozadi — mijozga support hisobi nomidan boradi.
+ */
+export interface SupportOperator {
+  id: string;
+  telegramId: string;
+  name: string;
+  username?: string;
+  addedAt: string;
+  addedBy: string;
+  /** Xodim botga /support yozgan va ID mos kelgan vaqt. Bo‘lmasa — murojaatlar hali kelmaydi. */
+  activatedAt?: string;
+  /** Vaqtincha to‘xtatilgan: murojaatlar kelmaydi. */
+  paused?: boolean;
+  /** Shu oyda javob berilgan murojaatlar soni (statistika). */
+  handled?: number;
 }
 
 /** Platformaning o‘z AI tokenlari (zaxira): mijoz tokeni bo‘lmasa yoki limiti tugasa ishlatiladi. */

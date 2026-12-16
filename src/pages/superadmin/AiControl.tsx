@@ -23,6 +23,9 @@ type ChatRow = {
   companyId?: string;
   companyName?: string;
   escalatedAt?: string;
+  escalationReason?: string;
+  assignedTo?: { telegramId: string; name: string; at: string };
+  resolvedAt?: string;
   pausedUntil?: string;
   messages: number;
   lastText: string;
@@ -31,11 +34,13 @@ type ChatRow = {
   createdAt: string;
 };
 type ChatDetail = ChatRow & { draft: { fullName?: string; company?: string; phone?: string; employees?: string }; history: { role: "user" | "assistant"; text: string; at: string }[] };
+type Operator = { id: string; telegramId: string; name: string; username?: string; addedAt: string; addedBy: string; activatedAt?: string; paused?: boolean; handled?: number; open: number };
 type Credential = { id: string; provider: string; model: string; keyHint: string; label?: string; active: boolean; createdAt: string; lastTestAt?: string; lastTestOk?: boolean; lastError?: string };
 type SupportData = {
   bot: { state: string; username?: string; error?: string };
   settings: { enabled: boolean; trialDays?: number; dailyTrialCap: number; pauseMinutes: number; knowledge: string; updatedAt?: string; updatedBy?: string };
   connections: Connection[];
+  operators: Operator[];
   admin: { linked: boolean; name?: string; linkedAt?: string; total: number };
   stats: { chats: number; activeToday: number; trials: number; trialsToday: number; escalated: number; tokensMonth: number };
   chats: ChatRow[];
@@ -140,13 +145,135 @@ function SupportSettings({ settings, onSaved }: { settings: SupportData["setting
   );
 }
 
+/** Support operatorlari: Telegram ID bilan qo‘shiladi, xodim botga /support yozib ulanadi. */
+function Operators({ data, reload }: { data: SupportData; reload: () => void }) {
+  const { can } = usePlatform();
+  const toast = useToast();
+  const run = useAction();
+  const manage = can("settings.manage");
+  const [form, setForm] = useState({ telegramId: "", name: "" });
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<Operator | null>(null);
+  const handle = data.bot.username ? `@${data.bot.username}` : "";
+  const toBot = handle ? `${handle} ga` : "botga";
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    if (await run(() => post("/super-admin/support/operators", { telegramId: form.telegramId, name: form.name.trim() }), toast, "Qo‘shildi — endi xodim botga /support yozsin")) {
+      setForm({ telegramId: "", name: "" });
+      reload();
+    }
+    setBusy(false);
+  };
+  const act = async (task: () => Promise<unknown>, done: string) => {
+    if (await run(task, toast, done)) reload();
+  };
+  return (
+    <Section title="Operatorlar" subtitle={`AI hal qila olmagan murojaatlar shu xodimlarga ${handle || "bot"} orqali keladi`}>
+      {data.operators.length ? (
+        <ul className="sa-status-list">
+          {data.operators.map((o) => (
+            <li key={o.id}>
+              <Dot tone={!o.activatedAt ? "muted" : o.paused ? "warn" : "good"} />
+              <span>
+                <b>
+                  {o.name}
+                  {o.username ? ` · @${o.username}` : ""}
+                </b>
+                <small>
+                  {!o.activatedAt
+                    ? `ID ${o.telegramId} · ${toBot} /support yozishi kerak`
+                    : o.paused
+                      ? "To‘xtatilgan — murojaat kelmaydi"
+                      : `Ulangan · ${num(o.handled || 0)} ta hal qildi${o.open ? ` · hozir ${o.open} ta ochiq` : ""}`}
+                </small>
+              </span>
+              {manage && (
+                <span className="sa-op-actions">
+                  <button className="btn btn-sm btn-ghost" onClick={() => void act(() => post(`/super-admin/support/operators/${o.id}/ping`), "Sinov xabari yuborildi")}>
+                    Sinov
+                  </button>
+                  {o.activatedAt && (
+                    <button className="btn btn-sm btn-ghost" onClick={() => void act(() => patch(`/super-admin/support/operators/${o.id}`, { paused: !o.paused }), o.paused ? "Yoqildi" : "To‘xtatildi")}>
+                      {o.paused ? "Yoqish" : "To‘xtatish"}
+                    </button>
+                  )}
+                  <button className="btn btn-sm btn-ghost" onClick={() => setRemoving(o)}>
+                    O‘chirish
+                  </button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="sa-empty">Operator yo‘q — murojaatlar super adminlarga bildirishnoma bo‘lib boradi</p>
+      )}
+      {manage && (
+        <form className="sa-op-form" onSubmit={add}>
+          <input
+            className="input"
+            inputMode="numeric"
+            placeholder="Telegram ID"
+            aria-label="Telegram ID"
+            value={form.telegramId}
+            maxLength={15}
+            onChange={(e) => setForm({ ...form, telegramId: e.target.value.replace(/\D/g, "") })}
+          />
+          <input className="input" placeholder="Ism" aria-label="Ism" value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <button className="btn btn-primary" disabled={busy || form.telegramId.length < 5 || form.name.trim().length < 2}>
+            Qo‘shish
+          </button>
+        </form>
+      )}
+      <p className="sa-note">
+        ID ni bilmasa — xodim {toBot} <b>/support</b> yozsin, bot ID ni ko‘rsatadi. Qo‘shilgach yana /support yozadi va ulanadi. Murojaat kelganda «Javob berish» ni bosib, javobni botning o‘ziga yozadi —
+        mijozga support hisobidan boradi.
+      </p>
+      {removing && (
+        <ConfirmDialog
+          danger
+          title="Operatorni o‘chirish"
+          text={
+            <>
+              <b>{removing.name}</b> ga murojaatlar boshqa kelmaydi. Unga biriktirilgan ochiq murojaatlar boshqa operatorlarga ochiq qoladi.
+            </>
+          }
+          confirmLabel="O‘chirish"
+          onConfirm={async () => void (await act(() => del(`/super-admin/support/operators/${removing.id}`), "O‘chirildi"))}
+          onClose={() => setRemoving(null)}
+        />
+      )}
+    </Section>
+  );
+}
+
 function ChatDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const { can } = usePlatform();
   const toast = useToast();
   const run = useAction();
   const { data, error, reload } = useApi<ChatDetail>(`/super-admin/support/chats/${id}`);
   const [confirmLink, setConfirmLink] = useState(false);
+  const [reply, setReply] = useState("");
+  const [sending, setSending] = useState(false);
   const paused = Boolean(data?.pausedUntil);
+  const changed = () => {
+    void reload(true);
+    onChanged();
+  };
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!reply.trim()) return;
+    setSending(true);
+    if (await run(() => post(`/super-admin/support/chats/${id}/reply`, { text: reply.trim() }), toast, "Yuborildi")) {
+      setReply("");
+      changed();
+    }
+    setSending(false);
+  };
+  const resolve = async () => {
+    if (await run(() => post(`/super-admin/support/chats/${id}/resolve`), toast, "Hal qilindi — AI yana javob beradi")) changed();
+  };
   const pause = async (minutes: number) => {
     if (await run(() => post(`/super-admin/support/chats/${id}/pause`, { minutes }), toast, minutes ? "AI bu suhbatda to‘xtatildi" : "AI qayta yoqildi")) {
       void reload(true);
@@ -170,6 +297,7 @@ function ChatDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
           <div className="sa-chat-meta">
             {data.admin && <span className="badge blue">Super admin</span>}
             {data.escalatedAt && <span className="badge amber">Operator kerak · {ago(data.escalatedAt)}</span>}
+            {data.assignedTo && <span className="badge blue">Javob beryapti: {data.assignedTo.name}</span>}
             {paused && <span className="badge gray">AI {dateTime(data.pausedUntil)} gacha jim</span>}
             {data.companyId && (
               <Link className="badge green" to={`/super-admin/companies/${data.companyId}`}>
@@ -197,8 +325,31 @@ function ChatDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
             {!data.history.length && <li className="sa-empty">Xabar yo‘q</li>}
           </ol>
           {can("support.manage") && (
+            <form className="sa-reply" onSubmit={send}>
+              <textarea
+                className="input"
+                rows={2}
+                maxLength={3500}
+                placeholder="Mijozga javob — support hisobi nomidan boradi"
+                value={reply}
+                onChange={(e) => setReply(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(e);
+                }}
+              />
+              <button className="btn btn-primary" disabled={sending || !reply.trim()}>
+                {sending ? "Yuborilmoqda…" : "Yuborish"}
+              </button>
+            </form>
+          )}
+          {can("support.manage") && (
             <div className="sa-form-actions">
-              {paused || data.escalatedAt ? (
+              {data.escalatedAt && (
+                <button className="btn btn-primary" onClick={() => void resolve()}>
+                  Hal qilindi
+                </button>
+              )}
+              {data.escalatedAt ? null : paused ? (
                 <button className="btn btn-primary" onClick={() => void pause(0)}>
                   AI ni qayta yoqish
                 </button>
@@ -243,6 +394,9 @@ function SupportTab({ data, reload }: { data: SupportData; reload: () => void })
   const toast = useToast();
   const run = useAction();
   const [open, setOpen] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"all" | "open" | "trial">("all");
+  const openCount = data.chats.filter((c) => c.escalatedAt).length;
+  const chats = data.chats.filter((c) => (filter === "open" ? c.escalatedAt : filter === "trial" ? c.companyId : true));
   const bot = data.bot.username ? `@${data.bot.username}` : "asosiy bot";
   const live = data.connections.filter((c) => c.enabled);
   const running = data.bot.state === "running";
@@ -313,7 +467,7 @@ function SupportTab({ data, reload }: { data: SupportData; reload: () => void })
           {!live.length && (
             <ol className="sa-steps">
               <li>
-                Support hisobida Telegram → <b>Sozlamalar → Telegram Business → Chat-botlar</b> ni oching (Telegram Premium kerak).
+                Support hisobida Telegram → <b>Sozlamalar → Telegram Business → Chat-botlar</b> ni oching .
               </li>
               <li>
                 <b>{bot}</b> ni kiriting va «Xabarlarga javob berish» ruxsatini yoqing.
@@ -332,10 +486,26 @@ function SupportTab({ data, reload }: { data: SupportData; reload: () => void })
         )}
       </div>
 
-      <Section title="Suhbatlar" subtitle="Support hisobiga yozgan mijozlar">
-        {data.chats.length ? (
+      <Operators data={data} reload={reload} />
+
+      <Section
+        title="Suhbatlar"
+        subtitle="Support hisobiga yozgan mijozlar"
+        actions={
+          <Segmented<"all" | "open" | "trial">
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: "all", label: "Hammasi" },
+              { value: "open", label: "Ochiq", count: openCount || undefined },
+              { value: "trial", label: "Sinov ochilgan" },
+            ]}
+          />
+        }
+      >
+        {chats.length ? (
           <ul className="sa-rows">
-            {data.chats.map((c) => (
+            {chats.map((c) => (
               <li key={c.id}>
                 <button type="button" onClick={() => setOpen(c.id)}>
                   <span className="sa-row-main">
@@ -344,8 +514,7 @@ function SupportTab({ data, reload }: { data: SupportData; reload: () => void })
                       {c.username ? <em> @{c.username}</em> : null}
                     </b>
                     <small>
-                      {c.lastRole === "assistant" ? "AI: " : ""}
-                      {c.lastText || "—"}
+                      {c.escalatedAt && c.escalationReason ? `Murojaat: ${c.escalationReason}` : `${c.lastRole === "assistant" && !c.lastText.startsWith("👤") ? "AI: " : ""}${c.lastText || "—"}`}
                     </small>
                   </span>
                   <span className="sa-row-side">
@@ -358,14 +527,14 @@ function SupportTab({ data, reload }: { data: SupportData; reload: () => void })
                     ) : c.companyId ? (
                       <Dot tone="good" label="Sinov ochildi" />
                     ) : null}
-                    <small>{c.stage !== "IDLE" ? STAGE[c.stage] : ago(c.updatedAt)}</small>
+                    <small>{c.assignedTo ? c.assignedTo.name : c.stage !== "IDLE" ? STAGE[c.stage] : ago(c.updatedAt)}</small>
                   </span>
                 </button>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="sa-empty">Hali hech kim yozmagan</p>
+          <p className="sa-empty">{filter === "open" ? "Ochiq murojaat yo‘q" : filter === "trial" ? "Hali sinov ochilmagan" : "Hali hech kim yozmagan"}</p>
         )}
       </Section>
       {open && <ChatDrawer id={open} onClose={() => setOpen(null)} onChanged={reload} />}

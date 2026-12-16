@@ -410,10 +410,12 @@ export function bindViewport() {
   const root = document.documentElement;
   const apply = () => {
     root.dataset.tgScheme = webApp.colorScheme;
+    // iOS’da pastki menyu «shisha» (blur) bo‘ladi — mini-apple.css.
+    root.dataset.tgPlatform = platform();
     if (supports("6.1")) {
-      // Foydalanuvchi ilovada o‘z mavzusini tanlagan bo‘lsa — sarlavha ham shu rangda.
-      const custom = root.dataset.miniTheme && root.dataset.miniTheme !== "auto";
-      const bg = custom ? getComputedStyle(document.querySelector(".mini") || document.body).backgroundColor : "";
+      // Ranglar Apple palitrasida (mini-apple.css) — sarlavha va pastki panel ham Mini App fonida.
+      const mini = document.querySelector(".mini");
+      const bg = mini ? getComputedStyle(mini).backgroundColor : "";
       try {
         if (bg && /^rgb/.test(bg)) {
           const hex = `#${(bg.match(/\d+/g) || []).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join("")}`;

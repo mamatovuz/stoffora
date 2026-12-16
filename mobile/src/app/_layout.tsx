@@ -31,9 +31,9 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 14, backgroundColor: "#F2F3F5" }}>
       <Text style={{ fontSize: 40 }}>⚠️</Text>
-      <Text style={{ fontSize: 20, fontWeight: "700", color: "#0F172A", textAlign: "center" }}>Kutilmagan xato</Text>
-      <Text style={{ fontSize: 15, color: "#6B7280", textAlign: "center" }}>Xato haqida ma’lumot avtomatik yuborildi. Qayta urinib ko‘ring.</Text>
-      <Pressable onPress={() => void retry()} style={{ marginTop: 6, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 14, backgroundColor: "#2563EB" }}>
+      <Text style={{ fontSize: 20, fontWeight: "700", color: "#1C1C1E", textAlign: "center" }}>Kutilmagan xato</Text>
+      <Text style={{ fontSize: 15, color: "#6E6E73", textAlign: "center" }}>Xato haqida ma’lumot avtomatik yuborildi. Qayta urinib ko‘ring.</Text>
+      <Pressable onPress={() => void retry()} style={{ marginTop: 6, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 999, backgroundColor: "#007AFF" }}>
         <Text style={{ color: "#fff", fontWeight: "600", fontSize: 16 }}>Qayta urinish</Text>
       </Pressable>
     </View>

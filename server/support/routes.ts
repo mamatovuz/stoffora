@@ -4,12 +4,13 @@ import { z } from "zod";
 import { readDb, updateDb } from "../../lib/store";
 import type { Database } from "../../lib/types";
 import type { PlatformAiCredential, SupportChat } from "../../lib/support/types";
-import { getTelegramBotState, telegramBotUsername } from "../telegram";
+import { botApi, getTelegramBotState, telegramBotUsername } from "../telegram";
 import { encryptSecret, keyHint } from "../integrations/secrets";
 import { actorOf, assertRecentAuth, asyncRoute, httpError, requirePlatform } from "../platform/context";
 import { platformAudit } from "../platform/audit";
 import { identifyProvider } from "../ai/routes";
 import { platformAllowance, testPlatformCredentials } from "../ai/pool";
+import { isOpen, operatorOf, resolveChat, sendToClient } from "./operators";
 
 /*
  * Super admin → «Staffora AI»:
@@ -45,6 +46,9 @@ function publicChat(db: Database, chat: SupportChat) {
     companyId: chat.companyId,
     companyName: chat.companyId ? db.companies.find((c) => c.id === chat.companyId)?.name : undefined,
     escalatedAt: chat.escalatedAt,
+    escalationReason: isOpen(chat) ? chat.escalationReason : undefined,
+    assignedTo: isOpen(chat) ? chat.assignedTo : undefined,
+    resolvedAt: chat.resolvedAt,
     pausedUntil: chat.pausedUntil && chat.pausedUntil > now() ? chat.pausedUntil : undefined,
     messages: chat.messages,
     lastText: last ? last.text.slice(0, 140) : "",
@@ -102,13 +106,17 @@ export function createSupportAdminRouter() {
           updatedBy: settings.updatedBy,
         },
         connections: settings.connections || [],
+        operators: (settings.operators || []).map((o) => ({
+          ...o,
+          open: db.supportChats.filter((c) => isOpen(c) && c.assignedTo?.telegramId === o.telegramId).length,
+        })),
         admin: { linked: Boolean(myLink), name: myLink?.name, linkedAt: myLink?.linkedAt, total: settings.adminLinks?.length || 0 },
         stats: {
           chats: db.supportChats.length,
           activeToday: db.supportChats.filter((c) => c.updatedAt.slice(0, 10) === today).length,
           trials: trials.length,
           trialsToday: trials.filter((l) => l.createdAt.slice(0, 10) === today).length,
-          escalated: db.supportChats.filter((c) => c.escalatedAt).length,
+          escalated: db.supportChats.filter(isOpen).length,
           tokensMonth: sumTokens(supportUsage),
         },
         chats: [...db.supportChats].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 60).map((c) => publicChat(db, c)),
@@ -154,6 +162,115 @@ export function createSupportAdminRouter() {
       });
       await platformAudit({ req, actor, action: input.minutes ? "support.chat.pause" : "support.chat.resume", entity: "supportChat", entityId: row.id, summary: `${row.displayName}: AI ${input.minutes ? `${input.minutes} daqiqaga to‘xtatildi` : "qayta yoqildi"}` });
       res.json(row);
+    }),
+  );
+
+  /* Paneldan mijozga javob: support hisobi nomidan boradi, AI shu suhbatda jim turadi. */
+  router.post(
+    "/super-admin/support/chats/:id/reply",
+    requirePlatform("support.manage"),
+    asyncRoute(async (req, res) => {
+      const input = z.object({ text: z.string().trim().min(1).max(3500) }).parse(req.body);
+      const actor = actorOf(req);
+      const chat = await sendToClient(String(req.params.id), input.text, { name: actor.name });
+      if (!chat) throw httpError("Suhbat topilmadi.", 404);
+      await platformAudit({ req, actor, action: "support.chat.reply", entity: "supportChat", entityId: chat.id, summary: `${chat.displayName}: paneldan javob yozildi` });
+      res.json(publicChat(await readDb(), chat));
+    }),
+  );
+
+  router.post(
+    "/super-admin/support/chats/:id/resolve",
+    requirePlatform("support.manage"),
+    asyncRoute(async (req, res) => {
+      const actor = actorOf(req);
+      const chat = await resolveChat(String(req.params.id));
+      await platformAudit({ req, actor, action: "support.chat.resolve", entity: "supportChat", entityId: chat.id, summary: `${chat.displayName}: murojaat hal qilindi` });
+      res.json(publicChat(await readDb(), chat));
+    }),
+  );
+
+  /*
+   * Support operatorlari: super admin Telegram ID ni kiritadi, xodim @staffora_app ga /support yozib ulanadi.
+   * AI hal qila olmagan murojaatlar shu xodimlarga bot orqali keladi.
+   */
+  router.post(
+    "/super-admin/support/operators",
+    requirePlatform("settings.manage"),
+    asyncRoute(async (req, res) => {
+      const input = z
+        .object({
+          telegramId: z.string().trim().regex(/^\d{5,15}$/, "Telegram ID faqat raqamlardan iborat (5–15 ta)."),
+          name: z.string().trim().min(2).max(60),
+        })
+        .parse(req.body);
+      const actor = actorOf(req);
+      const operator = await updateDb((db) => {
+        const settings = ((db.platformSettings ||= {}).supportBot ||= {});
+        const list = (settings.operators ||= []);
+        if (list.some((o) => o.telegramId === input.telegramId)) throw httpError("Bu Telegram ID allaqachon qo‘shilgan.", 409);
+        if (list.length >= 20) throw httpError("Ko‘pi bilan 20 ta operator.", 409);
+        const row = { id: randomUUID(), telegramId: input.telegramId, name: input.name, addedAt: now(), addedBy: actor.name };
+        list.push(row);
+        return row;
+      });
+      await platformAudit({ req, actor, action: "support.operator.add", entity: "supportOperator", entityId: operator.id, summary: `Support operatori qo‘shildi: ${operator.name} (${operator.telegramId})`, privileged: true });
+      res.status(201).json(operator);
+    }),
+  );
+
+  router.patch(
+    "/super-admin/support/operators/:id",
+    requirePlatform("settings.manage"),
+    asyncRoute(async (req, res) => {
+      const input = z.object({ paused: z.boolean(), name: z.string().trim().min(2).max(60) }).partial().parse(req.body);
+      const actor = actorOf(req);
+      const operator = await updateDb((db) => {
+        const row = db.platformSettings?.supportBot?.operators?.find((o) => o.id === req.params.id);
+        if (!row) throw httpError("Operator topilmadi.", 404);
+        Object.assign(row, input);
+        return row;
+      });
+      await platformAudit({ req, actor, action: "support.operator.update", entity: "supportOperator", entityId: operator.id, summary: `Support operatori: ${operator.name}${input.paused === undefined ? "" : input.paused ? " to‘xtatildi" : " yoqildi"}` });
+      res.json(operator);
+    }),
+  );
+
+  router.delete(
+    "/super-admin/support/operators/:id",
+    requirePlatform("settings.manage"),
+    asyncRoute(async (req, res) => {
+      const actor = actorOf(req);
+      const removed = await updateDb((db) => {
+        const settings = db.platformSettings?.supportBot;
+        const row = settings?.operators?.find((o) => o.id === req.params.id);
+        if (!settings || !row) throw httpError("Operator topilmadi.", 404);
+        settings.operators = settings.operators!.filter((o) => o.id !== row.id);
+        // Unga biriktirilgan ochiq murojaatlar boshqa operatorlarga ochiq qoladi.
+        for (const chat of db.supportChats) if (chat.assignedTo?.telegramId === row.telegramId) chat.assignedTo = undefined;
+        return row;
+      });
+      await platformAudit({ req, actor, action: "support.operator.remove", entity: "supportOperator", entityId: removed.id, summary: `Support operatori o‘chirildi: ${removed.name}`, privileged: true });
+      res.json({ ok: true });
+    }),
+  );
+
+  /* Sinov xabari: operator botdan xabar olayotganini tekshirish. */
+  router.post(
+    "/super-admin/support/operators/:id/ping",
+    requirePlatform("settings.manage"),
+    asyncRoute(async (req, res) => {
+      const db = await readDb();
+      const operator = db.platformSettings?.supportBot?.operators?.find((o) => o.id === req.params.id);
+      if (!operator) throw httpError("Operator topilmadi.", 404);
+      const api = botApi();
+      if (!api) throw httpError("Telegram bot ishlamayapti.", 503);
+      try {
+        await api.sendMessage(operator.telegramId, `🔔 Sinov xabari. Murojaatlar shu chatga keladi.${operator.activatedAt ? "" : "\nUlanish uchun /support deb yozing."}`);
+      } catch {
+        throw httpError("Yetib bormadi: xodim botni hali boshlamagan (@bot → Start) yoki ID noto‘g‘ri.", 409);
+      }
+      res.json({ ok: true, active: Boolean(operatorOf(db, operator.telegramId)?.activatedAt) });
     }),
   );
 
