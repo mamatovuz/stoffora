@@ -46,6 +46,19 @@ export interface SupportChat {
   resolvedAt?: string;
   /** Operatorlarga yuborilgan xabarlar: operator shu xabarga «reply» qilsa, javob mijozga boradi. */
   operatorMessages?: { telegramId: string; messageId: number }[];
+  /** Ichki izoh (faqat panelda ko‘rinadi, mijozga bormaydi). */
+  note?: { text: string; by: string; at: string };
+  /** Spam/bezori: bloklangan suhbatga AI ham, operator ham javob bermaydi. */
+  blockedAt?: string;
+  blockedBy?: string;
+  /** «Hal qilindi» dan keyin baho so‘ralgan vaqt (24 soat ichida 👍/👎 qabul qilinadi). */
+  ratingAskedAt?: string;
+  /** Mijoz bahosi: 5 — 👍, 1 — 👎 (yoki 1–5 raqam). */
+  rating?: { score: number; at: string };
+  /** AI tuzgan qisqa xulosa (operator uchun). */
+  summary?: { text: string; at: string };
+  /** Analitika uchun hodisalar (oxirgi 30 ta). */
+  events?: SupportEvent[];
   messages: number;
   createdAt: string;
   updatedAt: string;
@@ -78,9 +91,54 @@ export interface SupportBotSettings {
   adminLinks?: { userId: string; telegramId: string; name: string; linkedAt: string }[];
   /** Support operatorlari: super admin Telegram ID ni kiritadi, xodim botga /support yozib ulanadi. */
   operators?: SupportOperator[];
+  /** Operator shablon javoblari (panelda bir bosishda qo‘yiladi). */
+  quickReplies?: SupportQuickReply[];
+  /** Avto-javoblar: kalit so‘z topilsa AI’siz (token sarflamasdan) shu javob beriladi. */
+  faq?: SupportFaq[];
+  /** Ish vaqti (Toshkent vaqti): tashqarida operatorga uzatilganda mijozga ogohlantirish qo‘shiladi. */
+  hours?: SupportHours;
+  /** Birinchi salomlashish matni (bo‘sh bo‘lsa — standart). */
+  greeting?: { uz?: string; ru?: string };
+  /** «Hal qilindi» dan keyin mijozdan 👍/👎 baho so‘rash (standart: o‘chiq). */
+  askRating?: boolean;
   updatedAt?: string;
   updatedBy?: string;
 }
+
+export interface SupportQuickReply {
+  id: string;
+  title: string;
+  text: string;
+}
+
+export interface SupportFaq {
+  id: string;
+  /** Kichik harfda, vergul bilan kiritiladi: «narx, tarif, цена». */
+  keywords: string[];
+  answer: string;
+  enabled?: boolean;
+  /** Necha marta javob berildi. */
+  hits?: number;
+}
+
+export interface SupportHours {
+  enabled: boolean;
+  /** «09:00» */
+  start: string;
+  /** «18:00» */
+  end: string;
+  /** Ish kunlari: 0 — yakshanba … 6 — shanba. */
+  days: number[];
+  /** Ish vaqtidan tashqari qo‘shiladigan matn (bo‘sh bo‘lsa — standart). */
+  offMessage?: string;
+}
+
+export type SupportEvent =
+  | { kind: "escalated"; at: string; reason?: string }
+  | { kind: "replied"; at: string; by: string; minutes?: number }
+  | { kind: "resolved"; at: string; by?: string }
+  | { kind: "rated"; at: string; score: number }
+  | { kind: "faq"; at: string; id: string };
 
 /**
  * Support operatori (jonli xodim). AI hal qila olmagan murojaatlar unga @staffora_app orqali keladi,

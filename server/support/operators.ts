@@ -7,6 +7,7 @@ import type { SupportChat, SupportOperator } from "../../lib/support/types";
 import { daysLeft } from "../../lib/platform/subscriptions";
 import { botApi } from "../telegram";
 import { platformAudit } from "../platform/audit";
+import { lastEvent, pushEvent, RATING_TEXT } from "./insights";
 
 /*
  * Support operatorlari (jonli xodimlar):
@@ -113,6 +114,12 @@ export async function sendToClient(chatId: string, text: string, actor: { name: 
     const row = next.supportChats.find((c) => c.id === chatId);
     if (!row) return undefined;
     pushHistory(row, "assistant", `👤 ${actor.name}: ${text}`);
+    // Analitika: har bir murojaatga birinchi jonli javob (javob vaqti — uzatilgandan beri).
+    const boundary = lastEvent(row, ["escalated", "replied", "resolved"]);
+    if (boundary?.kind !== "replied") {
+      const since = boundary?.kind === "escalated" ? boundary.at : isOpen(row) ? row.escalatedAt : undefined;
+      pushEvent(row, { kind: "replied", at: now(), by: actor.name, minutes: since ? Math.max(0, Math.round((Date.now() - Date.parse(since)) / 60_000)) : undefined });
+    }
     row.pausedUntil = new Date(Date.now() + minutes * 60_000).toISOString();
     if (actor.telegramId) row.assignedTo = { telegramId: actor.telegramId, name: actor.name, at: row.assignedTo?.telegramId === actor.telegramId ? row.assignedTo.at : now() };
     row.updatedAt = now();
@@ -120,20 +127,43 @@ export async function sendToClient(chatId: string, text: string, actor: { name: 
   });
 }
 
-/** «Hal qilindi»: AI yana javob beradi, operator statistikasi oshadi. */
-export async function resolveChat(chatId: string) {
-  return updateDb((db) => {
+/**
+ * «Hal qilindi»: AI yana javob beradi, operator statistikasi oshadi.
+ * Sozlamada yoqilgan bo‘lsa — mijozdan 👍/👎 baho so‘raladi (faqat haqiqatan ochiq murojaat yopilganda).
+ */
+export async function resolveChat(chatId: string, by?: string) {
+  const { row, ask } = await updateDb((db) => {
     const row = db.supportChats.find((c) => c.id === chatId);
     if (!row) throw Object.assign(new Error("Suhbat topilmadi."), { status: 404 });
+    const wasOpen = isOpen(row);
     const operator = row.assignedTo && operatorOf(db, row.assignedTo.telegramId);
-    if (operator && isOpen(row)) operator.handled = (operator.handled || 0) + 1;
+    if (operator && wasOpen) operator.handled = (operator.handled || 0) + 1;
+    if (wasOpen) pushEvent(row, { kind: "resolved", at: now(), by: by || row.assignedTo?.name });
     row.resolvedAt = now();
     row.escalatedAt = undefined;
     row.assignedTo = undefined;
     row.pausedUntil = undefined;
     row.updatedAt = now();
     for (const [key, mode] of replyMode) if (mode.ref === row.ref) replyMode.delete(key);
-    return row;
+    return { row, ask: wasOpen && db.platformSettings?.supportBot?.askRating === true && !row.admin && !row.blockedAt };
+  });
+  if (ask) await askRating(row).catch((error) => console.warn("Baho so‘rovi yuborilmadi", (error as Error).message));
+  return row;
+}
+
+async function askRating(chat: SupportChat) {
+  const api = botApi();
+  if (!api) return;
+  const db = await readDb();
+  const connection = db.platformSettings?.supportBot?.connections?.find((c) => c.id === chat.businessConnectionId);
+  if (!connection?.enabled || !connection.canReply) return;
+  const text = RATING_TEXT[chat.language || "uz"].ask;
+  await api.sendMessage(Number(chat.chatId), text, { business_connection_id: chat.businessConnectionId });
+  await updateDb((next) => {
+    const row = next.supportChats.find((c) => c.id === chat.id);
+    if (!row) return;
+    row.ratingAskedAt = now();
+    pushHistory(row, "assistant", text);
   });
 }
 
@@ -213,7 +243,7 @@ async function onCallback(ctx: Context & { match: RegExpMatchArray | string }) {
     return;
   }
   if (action === "d") {
-    await resolveChat(chat.id);
+    await resolveChat(chat.id, operator.name);
     await ctx.answerCallbackQuery({ text: "Hal qilindi. AI yana javob beradi." });
     await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [[{ text: `✅ Hal qilindi · ${operator.name.slice(0, 30)}`, callback_data: `sup:x:${chat.ref}` }]] } }).catch(() => undefined);
     return;
@@ -231,7 +261,8 @@ async function doneCommand(ctx: Context, next: () => Promise<void>) {
   if (ctx.chat?.type !== "private" || !ctx.from) return next();
   const id = String(ctx.from.id);
   const db = await readDb();
-  if (!operatorOf(db, id)) return next();
+  const operator = operatorOf(db, id);
+  if (!operator) return next();
   const mode = replyMode.get(id);
   const chat = mode ? db.supportChats.find((c) => c.ref === mode.ref) : undefined;
   replyMode.delete(id);
@@ -239,7 +270,7 @@ async function doneCommand(ctx: Context, next: () => Promise<void>) {
     await ctx.reply("Faol suhbat yo‘q. Ochiq murojaatlar: /support");
     return;
   }
-  await resolveChat(chat.id);
+  await resolveChat(chat.id, operator.name);
   await ctx.reply(`✅ Hal qilindi: ${chat.displayName}. AI yana javob beradi.`);
 }
 

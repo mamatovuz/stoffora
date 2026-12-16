@@ -11,6 +11,8 @@ import { platformAudit } from "../platform/audit";
 import { identifyProvider } from "../ai/routes";
 import { platformAllowance, testPlatformCredentials } from "../ai/pool";
 import { isOpen, operatorOf, resolveChat, sendToClient } from "./operators";
+import { previewSupportReply, summarizeSupportChat, suggestSupportReply } from "./agent";
+import { isWorkingTime, keywordList, supportAnalytics } from "./insights";
 
 /*
  * Super admin → «Staffora AI»:
@@ -53,11 +55,52 @@ function publicChat(db: Database, chat: SupportChat) {
     messages: chat.messages,
     lastText: last ? last.text.slice(0, 140) : "",
     lastRole: last?.role,
+    note: chat.note,
+    blockedAt: chat.blockedAt,
+    rating: chat.rating,
+    language: chat.language,
     updatedAt: chat.updatedAt,
     createdAt: chat.createdAt,
   };
 }
 
+const CHAT_FILTERS = ["all", "open", "waiting", "operator", "paused", "resolved", "trial", "rated", "bad", "blocked"] as const;
+type ChatFilter = (typeof CHAT_FILTERS)[number];
+
+function chatMatches(db: Database, chat: SupportChat, filter: ChatFilter, q: string) {
+  if (filter === "blocked" ? !chat.blockedAt : chat.blockedAt) return false;
+  const open = isOpen(chat);
+  if (filter === "open" && !open) return false;
+  if (filter === "waiting" && !(open && !chat.assignedTo)) return false;
+  if (filter === "operator" && !(open && chat.assignedTo)) return false;
+  if (filter === "paused" && !(chat.pausedUntil && chat.pausedUntil > now())) return false;
+  if (filter === "resolved" && !(chat.resolvedAt && !open)) return false;
+  if (filter === "trial" && !chat.companyId) return false;
+  if (filter === "rated" && !chat.rating) return false;
+  if (filter === "bad" && !(chat.rating && chat.rating.score <= 2)) return false;
+  if (!q) return true;
+  const company = chat.companyId ? db.companies.find((c) => c.id === chat.companyId)?.name : "";
+  const haystack = [chat.displayName, chat.username ? `@${chat.username}` : "", chat.chatId, company, chat.note?.text, chat.draft.phone, ...chat.history.map((m) => m.text)].join("\n").toLowerCase();
+  return haystack.includes(q);
+}
+
+// AI yordamchi tugmalari (javob taklifi, xulosa, sinov) tokenga tushadi — bir admin uchun soatiga 60 ta.
+const assistLog = new Map<string, number[]>();
+function assertAssistBudget(actorId: string) {
+  const since = Date.now() - 3600_000;
+  const list = (assistLog.get(actorId) || []).filter((t) => t > since);
+  if (list.length >= 60) throw httpError("AI yordamchi chegarasi: soatiga 60 ta so‘rov. Birozdan keyin urinib ko‘ring.", 429);
+  list.push(Date.now());
+  assistLog.set(actorId, list);
+}
+
+const aiError = (error: unknown) => {
+  const status = (error as { status?: number }).status;
+  if (status && status < 500 && status !== 503) return error;
+  return httpError(status === 503 ? "Staffora AI tokeni sozlanmagan — «Staffora AI tokenlari» bo‘limida qo‘shing." : "AI javob bermadi. Tokenlarni tekshiring yoki birozdan keyin urinib ko‘ring.", status === 503 ? 409 : 502);
+};
+
+const clockSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Vaqt HH:MM ko‘rinishida bo‘lsin.");
 const settingsSchema = z
   .object({
     enabled: z.boolean(),
@@ -65,6 +108,28 @@ const settingsSchema = z
     dailyTrialCap: z.number().int().min(0).max(500),
     pauseMinutes: z.number().int().min(5).max(1440),
     knowledge: z.string().max(4000),
+    askRating: z.boolean(),
+    greeting: z.object({ uz: z.string().trim().max(600).optional(), ru: z.string().trim().max(600).optional() }),
+    hours: z.object({
+      enabled: z.boolean(),
+      start: clockSchema,
+      end: clockSchema,
+      days: z.array(z.number().int().min(0).max(6)).max(7),
+      offMessage: z.string().trim().max(400).optional(),
+    }),
+    quickReplies: z
+      .array(z.object({ id: z.string().max(60).optional(), title: z.string().trim().min(1).max(40), text: z.string().trim().min(1).max(1500) }))
+      .max(40),
+    faq: z
+      .array(
+        z.object({
+          id: z.string().max(60).optional(),
+          keywords: z.union([z.string().max(400), z.array(z.string().max(40)).max(20)]),
+          answer: z.string().trim().min(1).max(1500),
+          enabled: z.boolean().optional(),
+        }),
+      )
+      .max(50),
   })
   .partial();
 
@@ -102,6 +167,12 @@ export function createSupportAdminRouter() {
           dailyTrialCap: settings.dailyTrialCap ?? 30,
           pauseMinutes: settings.pauseMinutes ?? 60,
           knowledge: settings.knowledge || "",
+          askRating: settings.askRating === true,
+          greeting: { uz: settings.greeting?.uz || "", ru: settings.greeting?.ru || "" },
+          hours: settings.hours || { enabled: false, start: "09:00", end: "18:00", days: [1, 2, 3, 4, 5], offMessage: "" },
+          workingNow: isWorkingTime(settings.hours),
+          quickReplies: settings.quickReplies || [],
+          faq: settings.faq || [],
           updatedAt: settings.updatedAt,
           updatedBy: settings.updatedBy,
         },
@@ -116,10 +187,15 @@ export function createSupportAdminRouter() {
           activeToday: db.supportChats.filter((c) => c.updatedAt.slice(0, 10) === today).length,
           trials: trials.length,
           trialsToday: trials.filter((l) => l.createdAt.slice(0, 10) === today).length,
-          escalated: db.supportChats.filter(isOpen).length,
+          escalated: db.supportChats.filter((c) => isOpen(c) && !c.blockedAt).length,
+          blocked: db.supportChats.filter((c) => c.blockedAt).length,
           tokensMonth: sumTokens(supportUsage),
         },
-        chats: [...db.supportChats].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 60).map((c) => publicChat(db, c)),
+        chats: db.supportChats
+          .filter((c) => !c.blockedAt)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .slice(0, 60)
+          .map((c) => publicChat(db, c)),
         ai: {
           credentials: (ai.credentials || []).map(publicCredential),
           envKey: Boolean(process.env.STAFFORA_AI_API_KEY),
@@ -135,6 +211,59 @@ export function createSupportAdminRouter() {
     }),
   );
 
+  /* Suhbatlarni qidirish va filtrlash (ism, @username, kompaniya, telefon, izoh, xabar matni). */
+  router.get(
+    "/super-admin/support/chats",
+    requirePlatform("support.read"),
+    asyncRoute(async (req, res) => {
+      const input = z
+        .object({ q: z.string().trim().max(80).optional(), status: z.enum(CHAT_FILTERS).default("all"), limit: z.coerce.number().int().min(1).max(200).default(80) })
+        .parse(req.query);
+      const db = await readDb();
+      const q = (input.q || "").toLowerCase();
+      const rows = db.supportChats.filter((c) => !c.admin || input.status === "all").filter((c) => chatMatches(db, c, input.status, q));
+      res.json({
+        total: rows.length,
+        chats: rows
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .slice(0, input.limit)
+          .map((c) => publicChat(db, c)),
+      });
+    }),
+  );
+
+  /* Analitika: AI hal qilgan ulush, javob vaqti, baholar, sabablar, operatorlar. */
+  router.get(
+    "/super-admin/support/analytics",
+    requirePlatform("support.read"),
+    asyncRoute(async (req, res) => {
+      const input = z.object({ days: z.coerce.number().int().min(7).max(90).default(14) }).parse(req.query);
+      res.json(supportAnalytics(await readDb(), input.days));
+    }),
+  );
+
+  /* Sinov maydoni: bot shu xabarga nima javob berishini ko‘rsatadi (Telegramga hech narsa ketmaydi). */
+  router.post(
+    "/super-admin/support/test",
+    requirePlatform("support.manage"),
+    asyncRoute(async (req, res) => {
+      const input = z
+        .object({
+          text: z.string().trim().min(1).max(1000),
+          lang: z.enum(["uz", "ru"]).optional(),
+          history: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(1500) })).max(10).optional(),
+        })
+        .parse(req.body);
+      const actor = actorOf(req);
+      assertAssistBudget(actor.id || actor.name);
+      try {
+        res.json(await previewSupportReply(input, actor.id || "super-admin"));
+      } catch (error) {
+        throw aiError(error);
+      }
+    }),
+  );
+
   router.get(
     "/super-admin/support/chats/:id",
     requirePlatform("support.read"),
@@ -142,7 +271,79 @@ export function createSupportAdminRouter() {
       const db = await readDb();
       const chat = db.supportChats.find((c) => c.id === req.params.id);
       if (!chat) throw httpError("Suhbat topilmadi.", 404);
-      res.json({ ...publicChat(db, chat), draft: chat.draft, history: chat.history });
+      res.json({ ...publicChat(db, chat), draft: chat.draft, history: chat.history, summary: chat.summary, events: chat.events || [], blockedBy: chat.blockedBy });
+    }),
+  );
+
+  /* Ichki izoh va bloklash (spam). Admin suhbatini bloklab bo‘lmaydi. */
+  router.patch(
+    "/super-admin/support/chats/:id",
+    requirePlatform("support.manage"),
+    asyncRoute(async (req, res) => {
+      const input = z.object({ note: z.string().trim().max(1000).nullable(), blocked: z.boolean() }).partial().parse(req.body);
+      const actor = actorOf(req);
+      const row = await updateDb((db) => {
+        const chat = db.supportChats.find((c) => c.id === req.params.id);
+        if (!chat) throw httpError("Suhbat topilmadi.", 404);
+        if (input.note !== undefined) chat.note = input.note ? { text: input.note, by: actor.name, at: now() } : undefined;
+        if (input.blocked !== undefined) {
+          if (input.blocked && chat.admin) throw httpError("Super admin suhbatini bloklab bo‘lmaydi.", 409);
+          chat.blockedAt = input.blocked ? now() : undefined;
+          chat.blockedBy = input.blocked ? actor.name : undefined;
+          if (input.blocked) {
+            // Bloklangan suhbat ochiq murojaat bo‘lib qolmasin.
+            chat.escalatedAt = undefined;
+            chat.assignedTo = undefined;
+            chat.pending = undefined;
+          }
+        }
+        chat.updatedAt = now();
+        return publicChat(db, chat);
+      });
+      if (input.blocked !== undefined)
+        await platformAudit({ req, actor, action: input.blocked ? "support.chat.block" : "support.chat.unblock", entity: "supportChat", entityId: row.id, summary: `${row.displayName}: ${input.blocked ? "bloklandi (spam)" : "blokdan chiqarildi"}` });
+      res.json(row);
+    }),
+  );
+
+  /* AI: operator uchun javob qoralamasi (mijozga yuborilmaydi). */
+  router.post(
+    "/super-admin/support/chats/:id/suggest",
+    requirePlatform("support.manage"),
+    asyncRoute(async (req, res) => {
+      const actor = actorOf(req);
+      const chat = (await readDb()).supportChats.find((c) => c.id === req.params.id);
+      if (!chat) throw httpError("Suhbat topilmadi.", 404);
+      assertAssistBudget(actor.id || actor.name);
+      try {
+        res.json({ text: await suggestSupportReply(chat, actor.id || "super-admin") });
+      } catch (error) {
+        throw aiError(error);
+      }
+    }),
+  );
+
+  /* AI: suhbat xulosasi — saqlanadi, keyingi ochishda qayta token sarflanmaydi. */
+  router.post(
+    "/super-admin/support/chats/:id/summary",
+    requirePlatform("support.manage"),
+    asyncRoute(async (req, res) => {
+      const actor = actorOf(req);
+      const chat = (await readDb()).supportChats.find((c) => c.id === req.params.id);
+      if (!chat) throw httpError("Suhbat topilmadi.", 404);
+      assertAssistBudget(actor.id || actor.name);
+      let text: string;
+      try {
+        text = await summarizeSupportChat(chat, actor.id || "super-admin");
+      } catch (error) {
+        throw aiError(error);
+      }
+      const summary = { text: text.slice(0, 1200), at: now() };
+      await updateDb((db) => {
+        const row = db.supportChats.find((c) => c.id === chat.id);
+        if (row) row.summary = summary;
+      });
+      res.json(summary);
     }),
   );
 
@@ -184,7 +385,7 @@ export function createSupportAdminRouter() {
     requirePlatform("support.manage"),
     asyncRoute(async (req, res) => {
       const actor = actorOf(req);
-      const chat = await resolveChat(String(req.params.id));
+      const chat = await resolveChat(String(req.params.id), actor.name);
       await platformAudit({ req, actor, action: "support.chat.resolve", entity: "supportChat", entityId: chat.id, summary: `${chat.displayName}: murojaat hal qilindi` });
       res.json(publicChat(await readDb(), chat));
     }),
@@ -319,14 +520,24 @@ export function createSupportAdminRouter() {
     "/super-admin/support/settings",
     requirePlatform("settings.manage"),
     asyncRoute(async (req, res) => {
-      const input = settingsSchema.parse(req.body);
+      const parsed = settingsSchema.parse(req.body);
       const actor = actorOf(req);
+      const { faq, quickReplies, hours, ...input } = parsed;
       await updateDb((db) => {
         db.platformSettings ||= {};
         const settings = (db.platformSettings.supportBot ||= {});
         Object.assign(settings, input, { updatedAt: now(), updatedBy: actor.name });
+        if (hours) settings.hours = { ...hours, days: [...new Set(hours.days)].sort(), offMessage: hours.offMessage || undefined };
+        if (quickReplies) settings.quickReplies = quickReplies.map((r) => ({ id: r.id || randomUUID(), title: r.title, text: r.text }));
+        if (faq) {
+          // Hisoblagich (hits) saqlanib qoladi; kalit so‘zi qolmagan yozuv olib tashlanadi.
+          const previous = new Map((settings.faq || []).map((f) => [f.id, f]));
+          settings.faq = faq
+            .map((f) => ({ id: f.id || randomUUID(), keywords: keywordList(f.keywords), answer: f.answer, enabled: f.enabled !== false, hits: f.id ? previous.get(f.id)?.hits : undefined }))
+            .filter((f) => f.keywords.length);
+        }
       });
-      await platformAudit({ req, actor, action: "support.settings.update", entity: "platformSettings", summary: "Telegram support AI sozlamalari o‘zgardi", details: { fields: Object.keys(input) } });
+      await platformAudit({ req, actor, action: "support.settings.update", entity: "platformSettings", summary: "Telegram support AI sozlamalari o‘zgardi", details: { fields: Object.keys(parsed) } });
       res.json({ ok: true });
     }),
   );

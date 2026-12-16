@@ -1,9 +1,29 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { del, patch, post } from "../../api";
 import { useApi } from "../../hooks";
 import { PageHeader, Segmented, useToast } from "../../components/ui";
-import { ConfirmDialog, DataTable, DetailDrawer, ErrorState, Section, Skeleton, StatusBadge, ago, compact, dateTime, num, useAction, usePlatform } from "./kit";
+import {
+  ActivityTimeline,
+  ConfirmDialog,
+  DataTable,
+  DetailDrawer,
+  ErrorState,
+  FilterBar,
+  SearchInput,
+  Section,
+  Select,
+  Skeleton,
+  StatusBadge,
+  ago,
+  compact,
+  dateTime,
+  num,
+  useAction,
+  usePlatform,
+  type TimelineItem,
+} from "./kit";
+import { SupportAnalytics, SupportAnswers, type QuickReply, type StudioSettings } from "./SupportStudio";
 
 /*
  * Staffora AI (super admin):
@@ -30,19 +50,48 @@ type ChatRow = {
   messages: number;
   lastText: string;
   lastRole?: "user" | "assistant";
+  note?: { text: string; by: string; at: string };
+  blockedAt?: string;
+  rating?: { score: number; at: string };
+  language?: "uz" | "ru";
   updatedAt: string;
   createdAt: string;
 };
-type ChatDetail = ChatRow & { draft: { fullName?: string; company?: string; phone?: string; employees?: string }; history: { role: "user" | "assistant"; text: string; at: string }[] };
+type SupportEvent =
+  | { kind: "escalated"; at: string; reason?: string }
+  | { kind: "replied"; at: string; by: string; minutes?: number }
+  | { kind: "resolved"; at: string; by?: string }
+  | { kind: "rated"; at: string; score: number }
+  | { kind: "faq"; at: string; id: string };
+type ChatDetail = ChatRow & {
+  draft: { fullName?: string; company?: string; phone?: string; employees?: string };
+  history: { role: "user" | "assistant"; text: string; at: string }[];
+  summary?: { text: string; at: string };
+  events: SupportEvent[];
+  blockedBy?: string;
+};
+const CHAT_FILTERS: [ChatFilter, string][] = [
+  ["all", "Hammasi"],
+  ["open", "Ochiq murojaatlar"],
+  ["waiting", "Operator kutmoqda"],
+  ["operator", "Operator javob bermoqda"],
+  ["paused", "AI jim"],
+  ["resolved", "Hal qilingan"],
+  ["trial", "Sinov ochilgan"],
+  ["rated", "Baholangan"],
+  ["bad", "Past baho"],
+  ["blocked", "Bloklangan"],
+];
+type ChatFilter = "all" | "open" | "waiting" | "operator" | "paused" | "resolved" | "trial" | "rated" | "bad" | "blocked";
 type Operator = { id: string; telegramId: string; name: string; username?: string; addedAt: string; addedBy: string; activatedAt?: string; paused?: boolean; handled?: number; open: number };
 type Credential = { id: string; provider: string; model: string; keyHint: string; label?: string; active: boolean; createdAt: string; lastTestAt?: string; lastTestOk?: boolean; lastError?: string };
 type SupportData = {
   bot: { state: string; username?: string; error?: string };
-  settings: { enabled: boolean; trialDays?: number; dailyTrialCap: number; pauseMinutes: number; knowledge: string; updatedAt?: string; updatedBy?: string };
+  settings: StudioSettings & { enabled: boolean; trialDays?: number; dailyTrialCap: number; pauseMinutes: number; knowledge: string; updatedAt?: string; updatedBy?: string };
   connections: Connection[];
   operators: Operator[];
   admin: { linked: boolean; name?: string; linkedAt?: string; total: number };
-  stats: { chats: number; activeToday: number; trials: number; trialsToday: number; escalated: number; tokensMonth: number };
+  stats: { chats: number; activeToday: number; trials: number; trialsToday: number; escalated: number; blocked: number; tokensMonth: number };
   chats: ChatRow[];
   ai: { credentials: Credential[]; envKey: boolean; fallbackEnabled: boolean; companyMonthlyTokens: number; usedMonth: number; topCompanies: { companyId: string; name: string; tokens: number }[] };
 };
@@ -248,15 +297,34 @@ function Operators({ data, reload }: { data: SupportData; reload: () => void }) 
   );
 }
 
-function ChatDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+const rateEmoji = (score: number) => (score >= 4 ? "👍" : score <= 2 ? "👎" : "😐");
+
+function eventItem(event: SupportEvent, index: number): TimelineItem {
+  const id = `${event.kind}-${event.at}-${index}`;
+  if (event.kind === "escalated") return { id, at: event.at, title: "Operatorga uzatildi", meta: event.reason, tone: "warn" };
+  if (event.kind === "replied") return { id, at: event.at, title: `${event.by} javob berdi`, meta: typeof event.minutes === "number" ? `${event.minutes} daqiqada` : undefined };
+  if (event.kind === "resolved") return { id, at: event.at, title: "Hal qilindi", meta: event.by, tone: "good" };
+  if (event.kind === "rated") return { id, at: event.at, title: `Mijoz bahosi: ${rateEmoji(event.score)} ${event.score}/5`, tone: event.score <= 2 ? "bad" : "good" };
+  return { id, at: event.at, title: "Avto-javob berildi (tokensiz)" };
+}
+
+function ChatDrawer({ id, quickReplies, onClose, onChanged }: { id: string; quickReplies: QuickReply[]; onClose: () => void; onChanged: () => void }) {
   const { can } = usePlatform();
   const toast = useToast();
   const run = useAction();
   const { data, error, reload } = useApi<ChatDetail>(`/super-admin/support/chats/${id}`);
   const [confirmLink, setConfirmLink] = useState(false);
+  const [confirmBlock, setConfirmBlock] = useState(false);
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  const [summarizing, setSummarizing] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const manage = can("support.manage");
   const paused = Boolean(data?.pausedUntil);
+  const blocked = Boolean(data?.blockedAt);
+  const noteValue = note ?? data?.note?.text ?? "";
+  const noteChanged = note !== null && note.trim() !== (data?.note?.text || "");
   const changed = () => {
     void reload(true);
     onChanged();
@@ -271,21 +339,39 @@ function ChatDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
     }
     setSending(false);
   };
+  const suggest = async () => {
+    setSuggesting(true);
+    const result = await run(() => post<{ text: string }>(`/super-admin/support/chats/${id}/suggest`, {}, { timeoutMs: 45_000 }), toast);
+    setSuggesting(false);
+    if (result?.text) setReply(result.text);
+  };
+  const summarize = async () => {
+    setSummarizing(true);
+    if (await run(() => post(`/super-admin/support/chats/${id}/summary`, {}, { timeoutMs: 45_000 }), toast)) void reload(true);
+    setSummarizing(false);
+  };
+  const saveNote = async () => {
+    if (await run(() => patch(`/super-admin/support/chats/${id}`, { note: (note || "").trim() || null }), toast, "Izoh saqlandi")) {
+      setNote(null);
+      changed();
+    }
+  };
   const resolve = async () => {
     if (await run(() => post(`/super-admin/support/chats/${id}/resolve`), toast, "Hal qilindi — AI yana javob beradi")) changed();
   };
   const pause = async (minutes: number) => {
-    if (await run(() => post(`/super-admin/support/chats/${id}/pause`, { minutes }), toast, minutes ? "AI bu suhbatda to‘xtatildi" : "AI qayta yoqildi")) {
-      void reload(true);
-      onChanged();
-    }
+    if (await run(() => post(`/super-admin/support/chats/${id}/pause`, { minutes }), toast, minutes ? "AI bu suhbatda to‘xtatildi" : "AI qayta yoqildi")) changed();
   };
+  const setBlocked = async (value: boolean) => {
+    if (await run(() => patch(`/super-admin/support/chats/${id}`, { blocked: value }), toast, value ? "Bloklandi — bu suhbatga javob berilmaydi" : "Blokdan chiqarildi")) changed();
+  };
+  const insert = (text: string) => setReply((prev) => (prev.trim() ? `${prev.trimEnd()}\n${text}` : text));
   const draft = data ? ([["Ism", data.draft.fullName], ["Kompaniya", data.draft.company], ["Telefon", data.draft.phone], ["Xodimlar", data.draft.employees]].filter(([, v]) => v) as [string, string][]) : [];
   return (
     <DetailDrawer
       wide
       title={data ? data.displayName : "Suhbat"}
-      subtitle={data ? [data.username ? `@${data.username}` : null, STAGE[data.stage] || data.stage, `${num(data.messages)} xabar`].filter(Boolean).join(" · ") : undefined}
+      subtitle={data ? [data.username ? `@${data.username}` : null, STAGE[data.stage] || data.stage, `${num(data.messages)} xabar`, data.language === "ru" ? "rus tili" : null].filter(Boolean).join(" · ") : undefined}
       onClose={onClose}
     >
       {error ? (
@@ -296,9 +382,15 @@ function ChatDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
         <>
           <div className="sa-chat-meta">
             {data.admin && <span className="badge blue">Super admin</span>}
+            {blocked && <span className="badge red">Bloklangan{data.blockedBy ? ` · ${data.blockedBy}` : ""}</span>}
             {data.escalatedAt && <span className="badge amber">Operator kerak · {ago(data.escalatedAt)}</span>}
             {data.assignedTo && <span className="badge blue">Javob beryapti: {data.assignedTo.name}</span>}
             {paused && <span className="badge gray">AI {dateTime(data.pausedUntil)} gacha jim</span>}
+            {data.rating && (
+              <span className={`badge ${data.rating.score <= 2 ? "red" : "green"}`}>
+                Baho {rateEmoji(data.rating.score)} {data.rating.score}/5
+              </span>
+            )}
             {data.companyId && (
               <Link className="badge green" to={`/super-admin/companies/${data.companyId}`}>
                 Sinov: {data.companyName || "kompaniya"}
@@ -315,6 +407,20 @@ function ChatDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
               ))}
             </dl>
           )}
+          {data.history.length >= 2 && (
+            <div className="sa-summary">
+              <div className="sa-summary-head">
+                <b>AI xulosa</b>
+                {data.summary && <small>{ago(data.summary.at)}</small>}
+                {manage && (
+                  <button type="button" className="btn btn-sm btn-ghost" disabled={summarizing} onClick={() => void summarize()}>
+                    {summarizing ? "Tayyorlanmoqda…" : data.summary ? "Yangilash" : "Xulosa qilish"}
+                  </button>
+                )}
+              </div>
+              {data.summary ? <p>{data.summary.text}</p> : <small>Uzun suhbatni 3 qatorda: mijoz nima istaydi, nima qilindi, keyingi qadam.</small>}
+            </div>
+          )}
           <ol className="sa-chat" aria-label="Xabarlar">
             {data.history.map((m, i) => (
               <li key={i} className={m.role === "user" ? "in" : "out"}>
@@ -324,32 +430,44 @@ function ChatDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
             ))}
             {!data.history.length && <li className="sa-empty">Xabar yo‘q</li>}
           </ol>
-          {can("support.manage") && (
-            <form className="sa-reply" onSubmit={send}>
-              <textarea
-                className="input"
-                rows={2}
-                maxLength={3500}
-                placeholder="Mijozga javob — support hisobi nomidan boradi"
-                value={reply}
-                onChange={(e) => setReply(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(e);
-                }}
-              />
-              <button className="btn btn-primary" disabled={sending || !reply.trim()}>
-                {sending ? "Yuborilmoqda…" : "Yuborish"}
-              </button>
+          {manage && !blocked && (
+            <form className="sa-reply-box" onSubmit={send}>
+              <div className="sa-chips" role="group" aria-label="Tez javoblar">
+                <button type="button" className="sa-chip ai" disabled={suggesting} onClick={() => void suggest()}>
+                  {suggesting ? "Yozilmoqda…" : "✨ AI taklifi"}
+                </button>
+                {quickReplies.map((r) => (
+                  <button key={r.id} type="button" className="sa-chip" title={r.text} onClick={() => insert(r.text)}>
+                    {r.title}
+                  </button>
+                ))}
+              </div>
+              <div className="sa-reply">
+                <textarea
+                  className="input"
+                  rows={2}
+                  maxLength={3500}
+                  placeholder="Mijozga javob — support hisobi nomidan boradi (Ctrl+Enter)"
+                  value={reply}
+                  onChange={(e) => setReply(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(e);
+                  }}
+                />
+                <button className="btn btn-primary" disabled={sending || !reply.trim()}>
+                  {sending ? "Yuborilmoqda…" : "Yuborish"}
+                </button>
+              </div>
             </form>
           )}
-          {can("support.manage") && (
+          {manage && (
             <div className="sa-form-actions">
-              {data.escalatedAt && (
+              {data.escalatedAt && !blocked && (
                 <button className="btn btn-primary" onClick={() => void resolve()}>
                   Hal qilindi
                 </button>
               )}
-              {data.escalatedAt ? null : paused ? (
+              {blocked || data.escalatedAt ? null : paused ? (
                 <button className="btn btn-primary" onClick={() => void pause(0)}>
                   AI ni qayta yoqish
                 </button>
@@ -358,12 +476,56 @@ function ChatDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
                   Suhbatni o‘zim olib boraman (24 soat)
                 </button>
               )}
-              {can("settings.manage") && !data.admin && (
+              {!data.admin &&
+                (blocked ? (
+                  <button className="btn" onClick={() => void setBlocked(false)}>
+                    Blokdan chiqarish
+                  </button>
+                ) : (
+                  <button className="btn btn-ghost" onClick={() => setConfirmBlock(true)}>
+                    Bloklash (spam)
+                  </button>
+                ))}
+              {can("settings.manage") && !data.admin && !blocked && (
                 <button className="btn btn-ghost" onClick={() => setConfirmLink(true)}>
                   Bu mening Telegram hisobim
                 </button>
               )}
             </div>
+          )}
+          <label className="sa-field sa-note-field">
+            <span>Ichki izoh{data.note ? ` · ${data.note.by}, ${ago(data.note.at)}` : ""} — mijozga ko‘rinmaydi</span>
+            <textarea className="input" rows={2} maxLength={1000} placeholder="Masalan: to‘lovni hafta oxirida qiladi, direktor bilan gaplashish kerak" value={noteValue} disabled={!manage} onChange={(e) => setNote(e.target.value)} />
+          </label>
+          {manage && noteChanged && (
+            <div className="sa-form-actions">
+              <button className="btn btn-sm btn-primary" onClick={() => void saveNote()}>
+                Izohni saqlash
+              </button>
+              <button className="btn btn-sm btn-ghost" onClick={() => setNote(null)}>
+                Bekor qilish
+              </button>
+            </div>
+          )}
+          {data.events.length > 0 && (
+            <div className="sa-events">
+              <h3>Murojaat tarixi</h3>
+              <ActivityTimeline items={[...data.events].reverse().map(eventItem)} />
+            </div>
+          )}
+          {confirmBlock && (
+            <ConfirmDialog
+              danger
+              title="Suhbatni bloklash"
+              text={
+                <>
+                  <b>{data.displayName}</b> yozgan xabarlarga AI ham, operator ham javob bermaydi va ular murojaat bo‘lib kelmaydi. Istalgan vaqtda blokdan chiqarish mumkin.
+                </>
+              }
+              confirmLabel="Bloklash"
+              onConfirm={async () => void (await setBlocked(true))}
+              onClose={() => setConfirmBlock(false)}
+            />
           )}
           {confirmLink && (
             <ConfirmDialog
@@ -375,10 +537,7 @@ function ChatDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
               }
               confirmLabel="Ulash"
               onConfirm={async () => {
-                if (await run(() => post(`/super-admin/support/chats/${id}/link-admin`), toast, "Ulandi")) {
-                  void reload(true);
-                  onChanged();
-                }
+                if (await run(() => post(`/super-admin/support/chats/${id}/link-admin`), toast, "Ulandi")) changed();
               }}
               onClose={() => setConfirmLink(false)}
             />
@@ -389,14 +548,24 @@ function ChatDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
   );
 }
 
-function SupportTab({ data, reload }: { data: SupportData; reload: () => void }) {
+function SupportTab({ data, reload, onOpenChat }: { data: SupportData; reload: () => void; onOpenChat: (id: string) => void }) {
   const { can } = usePlatform();
   const toast = useToast();
   const run = useAction();
-  const [open, setOpen] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"all" | "open" | "trial">("all");
-  const openCount = data.chats.filter((c) => c.escalatedAt).length;
-  const chats = data.chats.filter((c) => (filter === "open" ? c.escalatedAt : filter === "trial" ? c.companyId : true));
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<ChatFilter>("all");
+  // Qidiruv yoki filtr bo‘lsa — server qidiradi (barcha suhbatlar); aks holda oxirgi 60 tasi yetarli.
+  const searching = Boolean(q.trim()) || filter !== "all";
+  const params = new URLSearchParams({ status: filter, ...(q.trim() ? { q: q.trim() } : {}) }).toString();
+  const found = useApi<{ total: number; chats: ChatRow[] }>(searching ? `/super-admin/support/chats?${params}` : null);
+  const reloadFound = found.reload;
+  const seen = useRef(data);
+  useEffect(() => {
+    if (seen.current === data) return;
+    seen.current = data;
+    void reloadFound(true);
+  }, [data, reloadFound]);
+  const chats = searching ? found.data?.chats : data.chats;
   const bot = data.bot.username ? `@${data.bot.username}` : "asosiy bot";
   const live = data.connections.filter((c) => c.enabled);
   const running = data.bot.state === "running";
@@ -490,24 +659,27 @@ function SupportTab({ data, reload }: { data: SupportData; reload: () => void })
 
       <Section
         title="Suhbatlar"
-        subtitle="Support hisobiga yozgan mijozlar"
-        actions={
-          <Segmented<"all" | "open" | "trial">
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: "all", label: "Hammasi" },
-              { value: "open", label: "Ochiq", count: openCount || undefined },
-              { value: "trial", label: "Sinov ochilgan" },
-            ]}
-          />
+        subtitle={
+          searching
+            ? found.data
+              ? `Topildi: ${num(found.data.total)}`
+              : "Qidirilmoqda…"
+            : `Support hisobiga yozgan mijozlar · ochiq murojaat: ${num(data.stats.escalated)}${data.stats.blocked ? ` · bloklangan: ${num(data.stats.blocked)}` : ""}`
         }
       >
-        {chats.length ? (
+        <FilterBar>
+          <SearchInput value={q} onChange={setQ} placeholder="Ism, @username, kompaniya, telefon yoki xabar matni" />
+          <Select<ChatFilter> value={filter} onChange={setFilter} options={CHAT_FILTERS} label="Holat" />
+        </FilterBar>
+        {found.error && searching ? (
+          <ErrorState message={found.error} onRetry={() => void found.reload()} />
+        ) : !chats ? (
+          <Skeleton rows={5} />
+        ) : chats.length ? (
           <ul className="sa-rows">
             {chats.map((c) => (
               <li key={c.id}>
-                <button type="button" onClick={() => setOpen(c.id)}>
+                <button type="button" onClick={() => onOpenChat(c.id)}>
                   <span className="sa-row-main">
                     <b>
                       {c.displayName}
@@ -518,7 +690,11 @@ function SupportTab({ data, reload }: { data: SupportData; reload: () => void })
                     </small>
                   </span>
                   <span className="sa-row-side">
-                    {c.admin ? (
+                    {c.note && <span title={`Izoh: ${c.note.text}`}>📝</span>}
+                    {c.rating && <span title={`Baho: ${c.rating.score}/5`}>{c.rating.score >= 4 ? "👍" : c.rating.score <= 2 ? "👎" : "😐"}</span>}
+                    {c.blockedAt ? (
+                      <span className="badge red">Blok</span>
+                    ) : c.admin ? (
                       <span className="badge blue">Admin</span>
                     ) : c.escalatedAt ? (
                       <Dot tone="warn" label="Operator kerak" />
@@ -534,10 +710,9 @@ function SupportTab({ data, reload }: { data: SupportData; reload: () => void })
             ))}
           </ul>
         ) : (
-          <p className="sa-empty">{filter === "open" ? "Ochiq murojaat yo‘q" : filter === "trial" ? "Hali sinov ochilmagan" : "Hali hech kim yozmagan"}</p>
+          <p className="sa-empty">{searching ? "Hech narsa topilmadi" : "Hali hech kim yozmagan"}</p>
         )}
       </Section>
-      {open && <ChatDrawer id={open} onClose={() => setOpen(null)} onChanged={reload} />}
     </>
   );
 }
@@ -819,21 +994,24 @@ function CompaniesTab() {
   );
 }
 
-type Tab = "support" | "tokens" | "companies";
+type Tab = "support" | "analytics" | "answers" | "tokens" | "companies";
 
 export default function AiControl() {
   const [tab, setTab] = useState<Tab>("support");
+  const [chat, setChat] = useState<string | null>(null);
   const { data, error, reload } = useApi<SupportData>("/super-admin/support");
   const refresh = () => void reload(true);
   return (
     <>
-      <PageHeader title="Staffora AI" subtitle="Telegram support, AI tokenlari va kompaniyalar" />
+      <PageHeader title="Staffora AI" subtitle="Telegram support, analitika, avto-javoblar, AI tokenlari va kompaniyalar" />
       <div className="sa-views">
         <Segmented<Tab>
           value={tab}
           onChange={setTab}
           options={[
-            { value: "support", label: "Telegram support" },
+            { value: "support", label: "Telegram support", count: data?.stats.escalated || undefined },
+            { value: "analytics", label: "Analitika" },
+            { value: "answers", label: "Javoblar va sinov" },
             { value: "tokens", label: "AI tokenlari" },
             { value: "companies", label: "Kompaniyalar" },
           ]}
@@ -841,15 +1019,20 @@ export default function AiControl() {
       </div>
       {tab === "companies" ? (
         <CompaniesTab />
+      ) : tab === "analytics" ? (
+        <SupportAnalytics onOpenChat={setChat} />
       ) : error ? (
         <ErrorState message={error} onRetry={() => void reload()} />
       ) : !data ? (
         <Skeleton rows={8} />
       ) : tab === "support" ? (
-        <SupportTab data={data} reload={refresh} />
+        <SupportTab data={data} reload={refresh} onOpenChat={setChat} />
+      ) : tab === "answers" ? (
+        <SupportAnswers settings={data.settings} onSaved={refresh} />
       ) : (
         <TokensTab data={data} reload={refresh} />
       )}
+      {chat && <ChatDrawer key={chat} id={chat} quickReplies={data?.settings.quickReplies || []} onClose={() => setChat(null)} onChanged={refresh} />}
     </>
   );
 }
