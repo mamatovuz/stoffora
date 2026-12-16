@@ -29,7 +29,7 @@ const TodayWidget = (props: TodayProps, environment: WidgetEnvironment) => {
           font({ size: 14, weight: "semibold" }),
           foregroundStyle("#FFFFFF"),
           padding({ horizontal: 12, vertical: 7 }),
-          background(action === "out" ? "#E5484D" : "#2563EB"),
+          background(action === "out" ? "#FF3B30" : "#007AFF"),
           cornerRadius(10),
         ]}
       >

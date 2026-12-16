@@ -30,7 +30,7 @@ export function TodayAndroidWidget({ props, dark }: { props: TodayProps | null; 
       <FlexWidget
         clickAction="OPEN_URI"
         clickActionData={{ uri }}
-        style={{ width: "match_parent", alignItems: "center", paddingVertical: 8, borderRadius: 10, backgroundColor: action === "out" ? "#E5484D" : "#2563EB" }}
+        style={{ width: "match_parent", alignItems: "center", paddingVertical: 8, borderRadius: 10, backgroundColor: action === "out" ? "#FF3B30" : "#007AFF" }}
       >
         <TextWidget text={label} style={{ fontSize: 14, fontWeight: "600", color: "#FFFFFF" }} />
       </FlexWidget>

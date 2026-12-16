@@ -10,7 +10,7 @@ import { haptic } from "@/components/ui";
 import { duration } from "@/lib/format";
 import { go } from "@/lib/nav";
 import { useSession } from "@/lib/session";
-import { useTheme } from "@/lib/theme";
+import { ios, useTheme } from "@/lib/theme";
 import type { HomeData } from "@/lib/types";
 import { invalidate, useData } from "@/lib/useData";
 
@@ -158,7 +158,8 @@ export default function Sections() {
 
 const st = StyleSheet.create({
   root: { flex: 1 },
-  header: { alignItems: "center", paddingBottom: 12 },
-  headerTitle: { fontSize: 17, fontWeight: "600" },
-  body: { paddingHorizontal: 12, paddingTop: 8, gap: 28 },
+  // iOS «Large Title» — tab ildiz sahifalaridagi kabi chapda, katta va qalin.
+  header: { paddingHorizontal: 16, paddingBottom: 6 },
+  headerTitle: { fontSize: 34, fontWeight: "700", letterSpacing: ios ? 0.2 : -0.4 },
+  body: { paddingHorizontal: 12, paddingTop: 12, gap: 28 },
 });

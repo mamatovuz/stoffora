@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/components/T";
-import { useTheme } from "@/lib/theme";
+import { ios, radius, squircle, useTheme } from "@/lib/theme";
 import { Icon, haptic, type IconName } from "./ui";
 
 /*
@@ -14,7 +14,7 @@ export type CatalogItem = { key: string; label: string; icon: IconName; badge?: 
 export type CatalogGroup = { title: string; items: CatalogItem[] };
 
 /** Bitta katak. `onOpen` barqaror (useCallback) bo‘lsa — o‘zgarmagan kataklar qayta chizilmaydi. */
-const Tile = memo(function Tile({ item, onOpen }: { item: CatalogItem; onOpen: (key: string) => void }) {
+const Tile = memo(function Tile({ item, onOpen, onCard }: { item: CatalogItem; onOpen: (key: string) => void; onCard: boolean }) {
   const { c } = useTheme();
   return (
     <Pressable
@@ -28,7 +28,7 @@ const Tile = memo(function Tile({ item, onOpen }: { item: CatalogItem; onOpen: (
     >
       {({ pressed }) => (
         <>
-          <View style={[st.box, { backgroundColor: c.tint }, pressed && st.pressed]}>
+          <View style={[st.box, { backgroundColor: onCard ? c.tint : c.card }, pressed && st.pressed]}>
             <Icon name={item.icon} size={25} color={c.accent} />
             {item.badge ? (
               <View style={[st.badge, { backgroundColor: c.danger, borderColor: c.card }]}>
@@ -45,7 +45,11 @@ const Tile = memo(function Tile({ item, onOpen }: { item: CatalogItem; onOpen: (
   );
 });
 
-export function Catalog({ groups, onOpen }: { groups: CatalogGroup[]; onOpen: (key: string) => void }) {
+/**
+ * `surface` — katalog qaysi fonda turibdi: "card" (oq sahifa, Bo‘limlar) — kataklar yumshoq kulrang;
+ * "bg" (kulrang fon, rahbar «Boshqaruv») — kataklar oq. Ikkalasida ham katak fondan ajralib turadi.
+ */
+export function Catalog({ groups, onOpen, surface = "card" }: { groups: CatalogGroup[]; onOpen: (key: string) => void; surface?: "card" | "bg" }) {
   const { c } = useTheme();
   return (
     <>
@@ -58,7 +62,7 @@ export function Catalog({ groups, onOpen }: { groups: CatalogGroup[]; onOpen: (k
             </Text>
             <View style={st.grid}>
               {g.items.map((item) => (
-                <Tile key={item.key} item={item} onOpen={onOpen} />
+                <Tile key={item.key} item={item} onOpen={onOpen} onCard={surface === "card"} />
               ))}
             </View>
           </View>
@@ -69,12 +73,14 @@ export function Catalog({ groups, onOpen }: { groups: CatalogGroup[]; onOpen: (k
 
 const st = StyleSheet.create({
   group: { gap: 12 },
-  title: { fontSize: 15, fontWeight: "600", marginLeft: 4 },
-  grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 14 },
-  tile: { width: "25%", alignItems: "center", gap: 8, paddingHorizontal: 2 },
-  box: { width: 58, height: 58, borderRadius: 18, alignItems: "center", justifyContent: "center" },
-  pressed: { opacity: 0.6, transform: [{ scale: 0.95 }] },
-  label: { fontSize: 12.5, lineHeight: 16, fontWeight: "500", textAlign: "center" },
+  /** iOS «Title 3» — guruh nomi (App Store / Sozlamalar bo‘limlaridagi kabi). */
+  title: { fontSize: 20, fontWeight: "700", letterSpacing: ios ? -0.3 : 0, marginLeft: 4 },
+  grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 16 },
+  tile: { width: "25%", alignItems: "center", gap: 7, paddingHorizontal: 2 },
+  // «Squircle» katak — iOS ilova ikonkalari kabi silliq burchak.
+  box: { width: 60, height: 60, borderRadius: radius.tile, alignItems: "center", justifyContent: "center", ...squircle },
+  pressed: { opacity: 0.7, transform: [{ scale: 0.94 }] },
+  label: { fontSize: 12, lineHeight: 15, fontWeight: "500", textAlign: "center" },
   badge: { position: "absolute", top: -5, right: -5, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   badgeText: { color: "#fff", fontSize: 10.5, fontWeight: "700" },
 });

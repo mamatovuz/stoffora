@@ -186,7 +186,10 @@ function Shell() {
           contentStyle: { backgroundColor: c.bg },
           headerTintColor: c.accent,
           headerStyle: { backgroundColor: c.bg },
-          headerTitleStyle: { color: c.ink },
+          // iOS navigation bar: sarlavha 17 pt yarim-qalin, katta sarlavha 34 pt; fon sahifa bilan bir xil.
+          headerTitleStyle: { color: c.ink, fontSize: 17, fontWeight: "600" },
+          headerLargeTitleStyle: { color: c.ink, fontWeight: "700" },
+          headerLargeTitleShadowVisible: false,
           headerShadowVisible: false,
           headerBackTitle: tr("Orqaga"),
         }}

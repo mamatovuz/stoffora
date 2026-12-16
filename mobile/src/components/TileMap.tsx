@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Image, Modal, PanResponder, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { Text } from "@/components/T";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -169,7 +169,13 @@ function MapCanvas({
     setCenter(view.center);
     setExpanded(null);
   };
-  useEffect(fit, [fitKey, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
+  // fitKey yoki o‘lcham o‘zgarsa — xarita nuqtalarga moslanadi (effekt’siz, shu render’dayoq).
+  // Nuqtalarning o‘zi o‘zgarsa qayta moslanmaydi — faqat fitKey bo‘yicha (avvalgidek).
+  const [fitFor, setFitFor] = useState({ fitKey, width, height });
+  if (fitFor.fitKey !== fitKey || fitFor.width !== width || fitFor.height !== height) {
+    setFitFor({ fitKey, width, height });
+    fit();
+  }
 
   /** `anchor` (xarita ichidagi px) ostidagi nuqta joyida qolgan holda zoom o‘zgaradi. */
   const zoomAt = (next: number, anchor?: { x: number; y: number }, from = state.current) => {
@@ -188,6 +194,7 @@ function MapCanvas({
 
   const responder = useMemo(
     () =>
+      // eslint-disable-next-line react-hooks/refs -- PanResponder.create callback'larni faqat saqlaydi; ref'lar render'da emas, teginish hodisalarida o'qiladi.
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
         onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) + Math.abs(g.dy) > 4 || g.numberActiveTouches > 1,

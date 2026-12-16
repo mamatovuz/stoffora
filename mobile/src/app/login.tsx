@@ -7,7 +7,7 @@ import { ApiError, errorText } from "@/lib/api";
 import { deviceInfo } from "@/lib/device";
 import { LOGIN_SUFFIX, checkLoginInput, liveLoginProblem } from "@/lib/login";
 import { useSession } from "@/lib/session";
-import { ios, useTheme } from "@/lib/theme";
+import { ios, squircle, useTheme } from "@/lib/theme";
 
 /*
  * Kirish: login (faqat nom — «@staffora.uz» avtomatik) + parol. Hamma uchun bir xil: xodim, HR,
@@ -312,12 +312,13 @@ function CodeStep({
 
 const st = StyleSheet.create({
   wrap: { paddingHorizontal: 20, gap: 18, flexGrow: 1 },
-  logo: { width: 64, height: 64, borderRadius: 16, alignSelf: "center" },
+  // iOS ilova ikonkasi: ~22% burchak, uzluksiz egri (squircle).
+  logo: { width: 72, height: 72, borderRadius: 16, alignSelf: "center", ...squircle },
   title: { fontSize: 26, fontWeight: "700", textAlign: "center", letterSpacing: -0.3 },
   lead: { fontSize: 15, textAlign: "center", lineHeight: 21 },
   field: { gap: 7 },
   label: { fontSize: 13, fontWeight: "600", marginLeft: 4 },
-  input: { flexDirection: "row", alignItems: "center", height: 54, borderRadius: 14, borderWidth: 1, paddingLeft: 16, paddingRight: 8 },
+  input: { flexDirection: "row", alignItems: "center", height: 54, borderRadius: 14, borderWidth: 1, paddingLeft: 16, paddingRight: 8, ...squircle },
   text: { flex: 1, fontSize: 17, height: "100%", paddingVertical: 0 },
   suffix: { fontSize: 17, marginLeft: 4, marginRight: 8 },
   eye: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
@@ -326,5 +327,5 @@ const st = StyleSheet.create({
   footer: { fontSize: 12.5, textAlign: "center", lineHeight: 18, paddingHorizontal: 12 },
   back: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", height: 44 },
   codeIcon: { width: 60, height: 60, borderRadius: 30, alignItems: "center", justifyContent: "center", alignSelf: "center", marginTop: 24 },
-  code: { height: 62, borderRadius: 14, borderWidth: 1, textAlign: "center", fontSize: 28, fontWeight: "600", letterSpacing: 10, paddingHorizontal: 0 },
+  code: { height: 62, borderRadius: 14, borderWidth: 1, textAlign: "center", fontSize: 28, fontWeight: "600", letterSpacing: 10, paddingHorizontal: 0, fontVariant: ["tabular-nums"], ...squircle },
 });

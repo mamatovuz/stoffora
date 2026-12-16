@@ -12,7 +12,7 @@ import { DeskView } from "@/components/DeskView";
 import { BranchChips, Briefing, LiveFeed, TrendsList, type BriefTarget, type TrendRow } from "@/components/ManagerExtras";
 import { AdminBack, AdminMenu, AdminScreen, ADMIN_ITEMS, adminItemsFor, type AdminKey } from "@/components/AdminViews";
 import { Badge, Button, Card, Empty, ErrorBox, Group, GroupTitle, Hint, Icon, Loading, Screen, Segmented, Sheet, haptic, type IconName } from "@/components/ui";
-import { ApiError, errorText } from "@/lib/api";
+import { ApiError, errorText, isNetworkError } from "@/lib/api";
 import { dateUz, dayTitle, duration, tashkentClock, tashkentIsoDate, timeAgo } from "@/lib/format";
 import { can, managerAuth, mcall, type ManagerAuth } from "@/lib/manager";
 import { typo, useTheme } from "@/lib/theme";
@@ -155,7 +155,8 @@ export default function Manager() {
   }, [auth, day, allPending, notices, branches, analytics, trends, expiring, updatedAt]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const load = useCallback(async () => {
+  /** `background === true` — fokus va har daqiqalik yangilash (foydalanuvchi bosmagan). */
+  const load = useCallback(async (background?: boolean) => {
     setLoading(true);
     try {
       const a = await managerAuth();
@@ -204,16 +205,19 @@ export default function Manager() {
       if (can(role, "dashboard.view")) void mcall<Analytics>(`/analytics?month=${month}`).then(setAnalytics).catch(() => undefined);
       if (canAtt) void mcall<TrendRow[]>("/trends").then(setTrends).catch(() => setTrends([]));
     } catch (e) {
+      // Fondagi yangilashda internet bir zum uzilsa — ekrandagi (oxirgi) ma’lumot qoladi, xato chiqmaydi;
+      // keyingi daqiqada yana uriniladi. Foydalanuvchi o‘zi yangilasa — xato ko‘rsatiladi.
+      if (background === true && isNetworkError(e) && (fresh.current || snap)) return;
       setError(e instanceof ApiError && e.code === "NOT_MANAGER" ? "Rahbar huquqi topilmadi." : errorText(e));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [snap]);
 
   useFocusEffect(
     useCallback(() => {
-      void load();
-      timer.current = setInterval(() => void load(), 60_000);
+      void load(true);
+      timer.current = setInterval(() => void load(true), 60_000);
       return () => {
         if (timer.current) clearInterval(timer.current);
       };

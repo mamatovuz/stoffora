@@ -55,6 +55,49 @@ export class ApiError extends Error {
 }
 export const errorText = (error: unknown, fallback = "Xatolik yuz berdi") =>
   error instanceof ApiError ? error.message || fallback : error instanceof Error && error.message ? error.message : fallback;
+/** Tarmoq xatosi (internet yo‘q yoki server javob bermadi) — server rad etgani emas. */
+export const isNetworkError = (error: unknown) => error instanceof ApiError && error.code === "NETWORK";
+
+/*
+ * Tarmoq: mobil internetda ulanish tez-tez bir zumga uziladi (ilova fondan qaytganda eski ulanish
+ * yopilgan, Wi-Fi ↔ mobil almashganda). Bunday tez yiqiladigan xatoda xavfsiz (GET) so‘rov biroz kutib
+ * qayta yuboriladi. Vaqt tugashi (server sekin) qayta urinilmaydi — foydalanuvchi uzoq kutib qolmasin.
+ * POST/PUT takrorlanmaydi (ikki marta yozilmasin), faqat `retry: true` berilsa (masalan, challenge).
+ */
+const RETRY_DELAYS = [600, 1_600];
+/** Proksi / server qayta ishga tushayotganda (deploy) keladigan qisqa muddatli javoblar. */
+const TRANSIENT_STATUS = new Set([502, 503, 504]);
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export type NetInit = RequestInit & { timeoutMs?: number; retry?: boolean };
+/**
+ * fetch + vaqt chegarasi + qayta urinish. Tarmoq xatosida ApiError(NETWORK) — matni sababga qarab:
+ * vaqt tugadi («server javob bermadi») yoki ulanib bo‘lmadi («internet yo‘q»).
+ */
+export async function netFetch(url: string, init: NetInit = {}): Promise<Response> {
+  const { timeoutMs = 20_000, retry, ...rest } = init;
+  const method = (rest.method || "GET").toUpperCase();
+  const retries = (retry ?? (method === "GET" || method === "HEAD")) ? RETRY_DELAYS : [];
+  for (let attempt = 0; ; attempt += 1) {
+    const signal = AbortSignal.timeout(timeoutMs);
+    let response: Response;
+    try {
+      response = await fetch(url, { ...rest, signal });
+    } catch {
+      if (signal.aborted) throw new ApiError("Server javob bermadi — internet sekin bo‘lishi mumkin. Qayta urinib ko‘ring.", 0, "NETWORK", { timeout: true });
+      if (attempt < retries.length) {
+        await sleep(retries[attempt]);
+        continue;
+      }
+      throw new ApiError("Internet aloqasi yo‘q. Ulanishni tekshirib, qayta urinib ko‘ring.", 0, "NETWORK");
+    }
+    if (TRANSIENT_STATUS.has(response.status) && attempt < retries.length) {
+      await sleep(retries[attempt]);
+      continue;
+    }
+    return response;
+  }
+}
 
 let access: { token: string; expiresAt: number } | null = null;
 let refreshing: Promise<string> | null = null;
@@ -68,29 +111,27 @@ export const onSignedOut = (fn: (reason: string) => void) => {
   return () => listeners.delete(fn);
 };
 
-async function raw<T>(path: string, init: RequestInit & { token?: string; timeoutMs?: number } = {}): Promise<T> {
+async function raw<T>(path: string, init: NetInit & { token?: string } = {}): Promise<T> {
   if (!API_URL) throw new ApiError("Server manzili sozlanmagan (EXPO_PUBLIC_API_URL).", 0, "NO_API_URL");
-  let response: Response;
-  try {
-    response = await fetch(API_URL + path, {
-      ...init,
-      headers: {
-        accept: "application/json",
-        ...(init.body ? { "content-type": "application/json" } : {}),
-        ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
-        ...(init.headers || {}),
-      },
-      signal: AbortSignal.timeout(init.timeoutMs ?? 20_000),
-    });
-  } catch {
-    throw new ApiError("Internet aloqasi yo‘q yoki server javob bermadi.", 0, "NETWORK");
-  }
+  const { token, ...rest } = init;
+  const response = await netFetch(API_URL + path, {
+    ...rest,
+    headers: {
+      accept: "application/json",
+      ...(init.body ? { "content-type": "application/json" } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(init.headers || {}),
+    },
+  });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!response.ok) throw new ApiError(String(body.message || `Xatolik (${response.status})`), response.status, body.code as string | undefined, body);
+  if (!response.ok) throw new ApiError(String(body.message || statusText(response.status)), response.status, body.code as string | undefined, body);
   return body as T;
 }
+/** Server matn yubormagan xato (masalan, proksi 502) — tushunarli o‘zbekcha matn. */
+export const statusText = (status: number) => (status >= 500 ? "Server vaqtincha javob bermayapti. Birozdan keyin qayta urinib ko‘ring." : `Xatolik (${status})`);
 
-export const publicPost = <T>(path: string, body: unknown) => raw<T>(path, { method: "POST", body: JSON.stringify(body) });
+/** Ochiq (tokensiz) POST. `retry` — faqat takrorlansa zarari yo‘q so‘rovlar uchun (challenge). */
+export const publicPost = <T>(path: string, body: unknown, retry = false) => raw<T>(path, { method: "POST", body: JSON.stringify(body), retry });
 
 /*
  * Saqlangan sessiya. `mode` yo‘q eski sessiya (kod bilan faollashtirilgan) — xodim rejimi.
@@ -155,7 +196,7 @@ async function refresh(): Promise<string> {
   if (!session) throw new ApiError("Sessiya yo‘q.", 401, "NO_SESSION");
   const started = epoch;
   try {
-    const { nonce } = await publicPost<{ nonce: string }>("/mobile/auth/challenge", { deviceId: session.deviceId });
+    const { nonce } = await publicPost<{ nonce: string }>("/mobile/auth/challenge", { deviceId: session.deviceId }, true);
     const signature = await signDevice(signedMessage("refresh", nonce, session.sessionId));
     const tokens = await publicPost<TokenResponse>("/mobile/auth/refresh", { sessionId: session.sessionId, refreshToken: session.refreshToken, nonce, signature });
     if (started !== epoch) throw new ApiError("Sessiya yopildi.", 401, "NO_SESSION");
@@ -220,7 +261,7 @@ export type LoginResult = { kind: "session"; session: StoredSession } | { kind: 
  */
 export async function login(fullLogin: string, password: string, device: DeviceInfo, code?: string): Promise<LoginResult> {
   const publicKey = await devicePublicKey();
-  const { nonce } = await publicPost<{ nonce: string }>("/mobile/activation/challenge", { publicKey });
+  const { nonce } = await publicPost<{ nonce: string }>("/mobile/activation/challenge", { publicKey }, true);
   const normalized = fullLogin.trim().toLowerCase();
   const signature = await signDevice(signedMessage("login", nonce, normalized));
   const result = await publicPost<TokenResponse | { requires2fa: true; message?: string }>("/mobile/auth/login", {
@@ -242,7 +283,7 @@ export type ActivateResult = { kind: "session"; session: StoredSession } | { kin
 /** Faqat eski staffora://activate?code=… havolalari uchun (asosiy kirish — login va parol). */
 export async function activate(code: string, device: DeviceInfo): Promise<ActivateResult> {
   const publicKey = await devicePublicKey();
-  const { nonce } = await publicPost<{ nonce: string }>("/mobile/activation/challenge", { publicKey });
+  const { nonce } = await publicPost<{ nonce: string }>("/mobile/activation/challenge", { publicKey }, true);
   const normalized = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
   const signature = await signDevice(signedMessage("activate", nonce, normalized));
   const result = await publicPost<TokenResponse | { requestId: string; status: "PENDING"; message: string }>("/mobile/activate", {
@@ -259,7 +300,7 @@ export async function activate(code: string, device: DeviceInfo): Promise<Activa
 /** Yangi telefon so‘rovi holati (HR tasdiqlasa — shu yerda sessiya beriladi). */
 export async function replacementStatus(requestId: string): Promise<"PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"> {
   const publicKey = await devicePublicKey();
-  const { nonce } = await publicPost<{ nonce: string }>("/mobile/activation/challenge", { publicKey });
+  const { nonce } = await publicPost<{ nonce: string }>("/mobile/activation/challenge", { publicKey }, true);
   const signature = await signDevice(signedMessage("status", nonce, requestId));
   const result = await publicPost<{ status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" } & Partial<TokenResponse>>("/mobile/activation/status", { requestId, publicKey, nonce, signature });
   if (result.status === "APPROVED" && result.accessToken) await saveTokens(result as TokenResponse);

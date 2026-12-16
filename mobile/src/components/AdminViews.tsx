@@ -188,7 +188,7 @@ export function AdminMenu({ role, extra, onOpen }: { role: Role; extra: { key: s
   if (!groups.some((g) => g.items.length)) return <Empty icon="grid-outline" title="Bu bo‘limda siz uchun ish yo‘q" />;
   return (
     <View style={st.catalog}>
-      <Catalog groups={groups} onOpen={onOpen} />
+      <Catalog groups={groups} onOpen={onOpen} surface="bg" />
     </View>
   );
 }
@@ -445,9 +445,8 @@ function PayrollScreen({ role }: { role: Role }) {
   const [reopening, setReopening] = useState(false);
   const [note, setNote] = useState("");
   const [line, setLine] = useState<Line | null>(null);
-  const load = useCallback(() => {
-    setLines(null);
-    setSheet(null);
+  /** So‘rovlar — holat faqat javobdan keyin yangilanadi. */
+  const fetchPayroll = useCallback(() => {
     mcall<Workflow>(`/payroll/${month}/workflow`).then(setFlow).catch(() => setFlow(null));
     if (money)
       mcall<{ rows: PayRow[]; closed: null | { total: number; lines: ClosedLine[] } }>(`/payroll?month=${month}`)
@@ -465,7 +464,20 @@ function PayrollScreen({ role }: { role: Role }) {
         .then((r) => setSheet(r.rows))
         .catch((e) => (setSheet([]), oops(e)));
   }, [month, money]);
-  useEffect(load, [load]);
+  const load = useCallback(() => {
+    setLines(null);
+    setSheet(null);
+    fetchPayroll();
+  }, [fetchPayroll]);
+  // Oy (yoki ruxsat) almashsa — eski jadval effekt’siz, shu render’dayoq tozalanadi.
+  const payrollKey = `${month}|${money}`;
+  const [shownKey, setShownKey] = useState(payrollKey);
+  if (shownKey !== payrollKey) {
+    setShownKey(payrollKey);
+    setLines(null);
+    setSheet(null);
+  }
+  useEffect(fetchPayroll, [fetchPayroll]);
   async function act(action: string, text: string, extra?: string) {
     if (action !== "reopen" && !(await confirm(text, "Davom etilsinmi?", "Ha"))) return;
     setBusy(true);
@@ -634,8 +646,14 @@ function EmployeePicker({ value, onPick }: { value: Emp | null; onPick: (e: Emp 
   const { c } = useTheme();
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Emp[]>([]);
+  // Xodim tanlangan yoki so‘rov juda qisqa — ro‘yxat tozalanadi (effekt’siz, shu render’dayoq).
+  const [seenQuery, setSeenQuery] = useState<{ q: string; value: Emp | null } | null>(null);
+  if (!seenQuery || seenQuery.q !== q || seenQuery.value !== value) {
+    setSeenQuery({ q, value });
+    if (value || q.trim().length < 2) setRows([]);
+  }
   useEffect(() => {
-    if (value || q.trim().length < 2) return setRows([]);
+    if (value || q.trim().length < 2) return;
     const timer = setTimeout(() => {
       mcall<{ items: Emp[] }>(`/employees?limit=8&q=${encodeURIComponent(q.trim())}`)
         .then((r) => setRows(r.items))
@@ -1486,13 +1504,22 @@ function AttendanceFixScreen() {
   const [rows, setRows] = useState<DayRow[] | null>(null);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<DayRow | null>(null);
-  const load = useCallback(() => {
-    setRows(null);
+  const fetchDay = useCallback(() => {
     mcall<{ rows: DayRow[] }>(`/attendance/day?date=${date}`)
       .then((r) => setRows(r.rows))
       .catch((e) => (setRows([]), oops(e)));
   }, [date]);
-  useEffect(load, [load]);
+  const load = useCallback(() => {
+    setRows(null);
+    fetchDay();
+  }, [fetchDay]);
+  // Kun almashsa — eski ro‘yxat effekt’siz, shu render’dayoq tozalanadi.
+  const [shownDate, setShownDate] = useState(date);
+  if (shownDate !== date) {
+    setShownDate(date);
+    setRows(null);
+  }
+  useEffect(fetchDay, [fetchDay]);
   const list = (rows || []).filter((r) => r.state !== "UPCOMING" && fullName(r.employee).toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <>
